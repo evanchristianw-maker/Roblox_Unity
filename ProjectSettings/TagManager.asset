@@ -4,6 +4,9 @@
 TagManager:
   serializedVersion: 2
   tags:
+  - FishBlue
+  - FishGreen
+  - PredatorFish
   - Ball
   layers:
   - Default
