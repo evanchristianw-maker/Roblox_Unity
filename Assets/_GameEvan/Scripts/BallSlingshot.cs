@@ -7,12 +7,14 @@ public class BallSlingshot : MonoBehaviour
     public float launchPower = 14f;
     public float maxDragDistance = 3.5f;
     public float minDragDistance = 0.4f;
-    public float resetDelay = 3.5f;
+    public float resetDelay = 5f;        // Pengaman jika meleset dan tersangkut di atas
+    public float goalResetDelay = 1.8f;  // Hitungan mundur dimulai setelah bola masuk ring
+    public float outOfBoundsY = -5.5f;   // Batas bawah layar agar langsung reset jika meleset jatuh
 
     [Header("Garis Prediksi (Dots)")]
-    public int dotCount = 18;
+    public int dotCount = 22;
     public float dotSpacingTime = 0.06f;
-    public float dotSize = 0.38f;
+    public float dotSize = 0.8f;
     public Color dotColor = new Color(1f, 0.88f, 0.1f, 1f); // Kuning cerah solid 100%
 
     private Rigidbody2D rb;
@@ -21,6 +23,7 @@ public class BallSlingshot : MonoBehaviour
     private Vector3 dragStartWorld;
     private bool isDragging = false;
     private bool isLaunched = false;
+    private bool isResetScheduled = false;
     private Transform[] dots;
 
     private void Awake()
@@ -43,6 +46,14 @@ public class BallSlingshot : MonoBehaviour
         {
             CancelInvoke(nameof(ResetBall));
             ResetBall();
+        }
+
+        // Pengaman: jika bola dilempar lalu meleset jatuh melewati batas bawah layar
+        if (isLaunched && !isResetScheduled && transform.localPosition.y < outOfBoundsY)
+        {
+            isResetScheduled = true;
+            CancelInvoke(nameof(ResetBall));
+            Invoke(nameof(ResetBall), 0.6f);
         }
 
         if (isLaunched) return;
@@ -97,17 +108,30 @@ public class BallSlingshot : MonoBehaviour
     private void Launch(Vector2 velocity)
     {
         isLaunched = true;
+        isResetScheduled = false;
         rb.bodyType = RigidbodyType2D.Dynamic;
         rb.velocity = velocity;
         rb.angularVelocity = -velocity.x * 35f; // efek backspin alami
 
+        // Timer cadangan jika bola meleset dan tersangkut
         Invoke(nameof(ResetBall), resetDelay);
+    }
+
+    // Dipanggil oleh Basket_GoalTrigger tepat saat bola masuk ke dalam ring
+    public void StartGoalReset()
+    {
+        if (isResetScheduled) return;
+        isResetScheduled = true;
+
+        CancelInvoke(nameof(ResetBall));
+        Invoke(nameof(ResetBall), goalResetDelay);
     }
 
     public void ResetBall()
     {
         isLaunched = false;
         isDragging = false;
+        isResetScheduled = false;
         rb.velocity = Vector2.zero;
         rb.angularVelocity = 0f;
         rb.bodyType = RigidbodyType2D.Kinematic;

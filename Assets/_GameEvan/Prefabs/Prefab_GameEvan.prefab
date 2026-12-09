@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 5831225151203255047}
   - component: {fileID: 592969833783751439}
   - component: {fileID: 2596847370586883697}
+  - component: {fileID: 5585342302792782152}
   m_Layer: 0
   m_Name: RingBasket
   m_TagString: Untagged
@@ -145,9 +146,54 @@ CircleCollider2D:
   m_IsTrigger: 0
   m_UsedByEffector: 0
   m_UsedByComposite: 0
-  m_Offset: {x: -2.73, y: 1.9}
+  m_Offset: {x: -2.73, y: 2.4827027}
   serializedVersion: 2
-  m_Radius: 0.15
+  m_Radius: 0.3008108
+--- !u!61 &5585342302792782152
+BoxCollider2D:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 69943042821874727}
+  m_Enabled: 1
+  m_Density: 1
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ForceSendLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ForceReceiveLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ContactCaptureLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_CallbackLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_IsTrigger: 0
+  m_UsedByEffector: 0
+  m_UsedByComposite: 0
+  m_Offset: {x: 0.9047042, y: 2.4356954}
+  m_SpriteTilingProperty:
+    border: {x: 0, y: 0, z: 0, w: 0}
+    pivot: {x: 0.5, y: 0.5}
+    oldSize: {x: 8, y: 12}
+    newSize: {x: 8, y: 12}
+    adaptiveTilingThreshold: 0.5
+    drawMode: 0
+    adaptiveTiling: 0
+  m_AutoTiling: 0
+  serializedVersion: 2
+  m_Size: {x: 0.62463886, y: 1.2800546}
+  m_EdgeRadius: 0
 --- !u!1 &133958529653446061
 GameObject:
   m_ObjectHideFlags: 0
@@ -661,6 +707,7 @@ GameObject:
   - component: {fileID: 1562817045721033594}
   - component: {fileID: 5608523042156535200}
   - component: {fileID: 5629417712415059031}
+  - component: {fileID: 2676478422590831057}
   m_Layer: 0
   m_Name: ball
   m_TagString: Ball
@@ -677,7 +724,7 @@ Transform:
   m_GameObject: {fileID: 1447645384955365940}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 11.46, y: 13.93, z: 0}
+  m_LocalPosition: {x: -13.59, y: -2.59, z: 0}
   m_LocalScale: {x: 0.37670884, y: 0.35645565, z: 0.32}
   m_ConstrainProportionsScale: 1
   m_Children: []
@@ -771,7 +818,7 @@ CircleCollider2D:
   m_GameObject: {fileID: 1447645384955365940}
   m_Enabled: 1
   m_Density: 1
-  m_Material: {fileID: 6200000, guid: 3123d2b081d397c46ab1a150150d4c54, type: 2}
+  m_Material: {fileID: 6200000, guid: 731e56eae0d571f40b9b8d283c02f140, type: 2}
   m_IncludeLayers:
     serializedVersion: 2
     m_Bits: 0
@@ -794,9 +841,31 @@ CircleCollider2D:
   m_IsTrigger: 0
   m_UsedByEffector: 0
   m_UsedByComposite: 0
-  m_Offset: {x: 0, y: 0}
+  m_Offset: {x: -0.01903633, y: -0.01638972}
   serializedVersion: 2
-  m_Radius: 0.9
+  m_Radius: 2.3814325
+--- !u!114 &2676478422590831057
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1447645384955365940}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 546db7457d54dab4394f10ef73ea36d4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  launchPower: 14
+  maxDragDistance: 3.5
+  minDragDistance: 0.4
+  resetDelay: 5
+  goalResetDelay: 1.8
+  outOfBoundsY: -5.5
+  dotCount: 22
+  dotSpacingTime: 0.06
+  dotSize: 0.8
+  dotColor: {r: 1, g: 0.5692378, b: 0.39811313, a: 1}
 --- !u!1 &1856667076020365851
 GameObject:
   m_ObjectHideFlags: 0
@@ -908,7 +977,7 @@ Transform:
   m_GameObject: {fileID: 2228671775855142517}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalPosition: {x: -6.508, y: -0.468, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -960,7 +1029,7 @@ BoxCollider2D:
   m_IsTrigger: 1
   m_UsedByEffector: 0
   m_UsedByComposite: 0
-  m_Offset: {x: -6.3061633, y: 0.75750256}
+  m_Offset: {x: 0.2, y: 1.2}
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0, y: 0}
