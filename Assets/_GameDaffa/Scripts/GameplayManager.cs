@@ -10,16 +10,18 @@ public class GameplayManager : MonoBehaviour
 
     [Header("Halaman Gameplay")]
     public GameObject gameplayPanel;
+    public GameObject lifeContainer;
 
     void Start()
     {
-        // Tampilan awal
+        // Tampilan awal: halaman petunjuk
         backgroundPetunjuk.SetActive(true);
         bubbleContainer.SetActive(true);
         tombolKerang.SetActive(true);
 
-        // Gameplay disembunyikan
+        // Gameplay dan nyawa disembunyikan
         gameplayPanel.SetActive(false);
+        lifeContainer.SetActive(false);
     }
 
     public void PlayGame()
@@ -29,7 +31,8 @@ public class GameplayManager : MonoBehaviour
         bubbleContainer.SetActive(false);
         tombolKerang.SetActive(false);
 
-        // Tampilkan gameplay
+        // Tampilkan gameplay dan nyawa
         gameplayPanel.SetActive(true);
+        lifeContainer.SetActive(true);
     }
 }
