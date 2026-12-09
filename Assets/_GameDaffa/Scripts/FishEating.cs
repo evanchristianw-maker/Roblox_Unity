@@ -1,5 +1,7 @@
 
+using System.Collections.Generic;
 using UnityEngine;
+using TMPro;
 
 public class FishEating : MonoBehaviour
 {
@@ -8,6 +10,9 @@ public class FishEating : MonoBehaviour
     public int blueFishScore = 50;
     public int greenFishScore = 100;
     public int winScore = 1000;
+
+    [Header("Score UI")]
+    public TMP_Text scoreText;
 
     [Header("Eating Effect")]
     public GameObject eatEffectPrefab;
@@ -18,9 +23,18 @@ public class FishEating : MonoBehaviour
 
     private bool gameWon = false;
 
+    // Menyimpan ikan yang sudah dimakan beserta posisi awalnya.
+    private Dictionary<GameObject, Vector3> eatenFish =
+        new Dictionary<GameObject, Vector3>();
+
     void Start()
     {
+        // Pastikan permainan berjalan normal saat dimulai.
+        Time.timeScale = 1f;
+
         score = 0;
+        gameWon = false;
+        UpdateScoreUI();
 
         if (winPanel != null)
             winPanel.SetActive(false);
@@ -50,7 +64,8 @@ public class FishEating : MonoBehaviour
 
         Debug.Log("Score: " + score);
 
-        // Efek gelembung
+        UpdateScoreUI();
+
         if (eatEffectPrefab != null)
         {
             GameObject effect = Instantiate(
@@ -62,13 +77,57 @@ public class FishEating : MonoBehaviour
             Destroy(effect, effectDuration);
         }
 
-        Destroy(fish);
+        // Simpan posisi awal ikan sebelum disembunyikan.
+        if (!eatenFish.ContainsKey(fish))
+        {
+            eatenFish.Add(fish, fish.transform.position);
+        }
 
-        // Periksa kemenangan
+        // Sembunyikan ikan, jangan hapus permanen.
+        fish.SetActive(false);
+
         if (score >= winScore)
         {
             WinGame();
         }
+    }
+
+    private void UpdateScoreUI()
+    {
+        if (scoreText != null)
+        {
+            scoreText.text = "SCORE : " + score;
+        }
+    }
+
+    public void ResetAfterCaught()
+    {
+        // Pastikan permainan berjalan normal kembali.
+        Time.timeScale = 1f;
+
+        // Reset score.
+        score = 0;
+        gameWon = false;
+        UpdateScoreUI();
+
+        if (winPanel != null)
+            winPanel.SetActive(false);
+
+        // Munculkan kembali semua ikan yang sudah dimakan.
+        foreach (KeyValuePair<GameObject, Vector3> fishData in eatenFish)
+        {
+            GameObject fish = fishData.Key;
+
+            if (fish != null)
+            {
+                fish.transform.position = fishData.Value;
+                fish.SetActive(true);
+            }
+        }
+
+        eatenFish.Clear();
+
+        Debug.Log("SCORE RESET DAN SEMUA IKAN MINI DIMUNCULKAN KEMBALI!");
     }
 
     private void WinGame()
@@ -79,5 +138,10 @@ public class FishEating : MonoBehaviour
 
         if (winPanel != null)
             winPanel.SetActive(true);
+
+        // Hentikan seluruh aktivitas permainan.
+        Time.timeScale = 0f;
+
+        Debug.Log("PERMAINAN SELESAI!");
     }
 }
