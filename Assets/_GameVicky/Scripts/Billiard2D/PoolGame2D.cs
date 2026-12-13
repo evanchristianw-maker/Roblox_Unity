@@ -8,6 +8,7 @@ namespace Billiard2D
     /// 8 Ball Pool 2D. Taruh komponen ini pada 1 GameObject kosong (scene Billiard2D.unity sudah berisi ini).
     /// Semua objek dibuat lewat kode. Untuk digabung ke game hub: berlangganan PoolGame2D.ExitRequested.
     /// </summary>
+    [ExecuteAlways]
     public partial class PoolGame2D : MonoBehaviour
     {
         public static PoolGame2D Instance;
@@ -70,21 +71,77 @@ namespace Billiard2D
         bool demoRunning;
 
         // ------------------------------------------------------------ setup
-        void Awake()
+        bool built;
+
+        static void Kill(Object o)
         {
-            if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+            if (o == null) return;
+            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
+        }
+
+        void OnEnable()
+        {
+            if (Instance != null && Instance != this)
+            {
+                if (Application.isPlaying) Destroy(gameObject);
+                return;
+            }
             Instance = this;
-            Application.runInBackground = true;
-            QualitySettings.vSyncCount = 1;
-            QualitySettings.antiAliasing = 4;
-            BuildWorld();
-            GoToMenu();
+            Setup();
+        }
+
+        void OnDisable()
+        {
+            if (!Application.isPlaying)
+            {
+                Teardown();
+                if (Instance == this) Instance = null;
+            }
         }
 
         void OnDestroy()
         {
-            Time.timeScale = 1f;
+            if (Application.isPlaying) Time.timeScale = 1f;
             if (Instance == this) Instance = null;
+        }
+
+        void Teardown()
+        {
+            StopAllCoroutines();
+            for (int i = transform.childCount - 1; i >= 0; i--) Kill(transform.GetChild(i).gameObject);
+            balls.Clear();
+            foreach (KeyValuePair<int, Texture2D> kv in ballTex) Kill(kv.Value);
+            foreach (KeyValuePair<int, Sprite> kv in bakedSprites) { if (kv.Value != null) { Kill(kv.Value.texture); Kill(kv.Value); } }
+            ballTex.Clear();
+            bakedSprites.Clear();
+            built = false;
+        }
+
+        // Dipakai di Play maupun di mode edit (preview di Scene/Game view, tidak ikut tersimpan di scene).
+        void Setup()
+        {
+            Teardown();
+            if (Application.isPlaying)
+            {
+                Application.runInBackground = true;
+                QualitySettings.vSyncCount = 1;
+                QualitySettings.antiAliasing = 4;
+            }
+            BuildWorld();
+            GoToMenu();
+            FitCamera();
+            built = true;
+            if (!Application.isPlaying)
+            {
+                SyncVisuals();
+                MarkDontSave();
+            }
+        }
+
+        void MarkDontSave()
+        {
+            foreach (Transform t in GetComponentsInChildren<Transform>(true))
+                if (t != transform) t.gameObject.hideFlags = HideFlags.DontSave;
         }
 
         void BuildWorld()
@@ -113,13 +170,19 @@ namespace Billiard2D
             ballShader = Resources.Load<Shader>("Billiard2D/BallSphere");
             useShader = ballShader != null && ballShader.isSupported;
 
-            sfx = gameObject.AddComponent<AudioSource>();
-            sfx.playOnAwake = false;
-            sfx.spatialBlend = 0f;
-            clipBall = SoundFactory.BallHit();
-            clipCushion = SoundFactory.Cushion();
-            clipPocket = SoundFactory.Pocket();
-            clipCue = SoundFactory.CueHit();
+            if (Application.isPlaying)
+            {
+                GameObject ag = new GameObject("Audio");
+                ag.transform.SetParent(transform, false);
+                sfx = ag.AddComponent<AudioSource>();
+                sfx.playOnAwake = false;
+                sfx.spatialBlend = 0f;
+                clipBall = SoundFactory.BallHit();
+                clipCushion = SoundFactory.Cushion();
+                clipPocket = SoundFactory.Pocket();
+                clipCue = SoundFactory.CueHit();
+            }
+            else sfx = null;
 
             lineMat = new Material(Shader.Find("Sprites/Default"));
             aimLine = MakeLine("AimLine", 0.014f, 2, false, 30);
@@ -269,9 +332,9 @@ namespace Billiard2D
             for (int i = 0; i < balls.Count; i++)
             {
                 Ball b = balls[i];
-                if (b.mat != null) Destroy(b.mat);
-                if (b.root != null) Destroy(b.root);
-                if (b.shadowTr != null) Destroy(b.shadowTr.gameObject);
+                if (b.mat != null) Kill(b.mat);
+                if (b.root != null) Kill(b.root);
+                if (b.shadowTr != null) Kill(b.shadowTr.gameObject);
             }
             balls.Clear();
             dropping = 0;
@@ -371,7 +434,7 @@ namespace Billiard2D
         {
             StopAllCoroutines();
             paused = false;
-            Time.timeScale = 1f;
+            if (Application.isPlaying) Time.timeScale = 1f;
             RackBalls();
             state = GState.Menu;
             group[0] = group[1] = -1;
@@ -712,7 +775,9 @@ namespace Billiard2D
 
         void Update()
         {
+            if (!built || cam == null) return;
             FitCamera();
+            if (!Application.isPlaying) return;
             if (toastTime > 0f) toastTime -= Time.unscaledDeltaTime;
             if (Input.GetKeyDown(KeyCode.Escape)) TogglePause();
 
@@ -731,6 +796,7 @@ namespace Billiard2D
 
         void LateUpdate()
         {
+            if (!built || !Application.isPlaying) return;
             SyncVisuals();
             UpdateCueVisual();
             UpdateAimVisuals();

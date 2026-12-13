@@ -80,6 +80,7 @@ namespace Billiard2D
 
         void OnGUI()
         {
+            if (!Application.isPlaying || !built) return;
             if (sTitle == null) InitStyles();
             uiScale = Screen.height / 720f;
             float vw = Screen.width / uiScale;

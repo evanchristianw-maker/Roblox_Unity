@@ -17,6 +17,23 @@ namespace Billiard2D.EditorTools
         static Billiard2DEditorSetup()
         {
             EditorApplication.delayCall += AutoSetup;
+            EditorSceneManager.sceneOpened += OnSceneOpened;
+        }
+
+        static void OnSceneOpened(Scene scene, OpenSceneMode mode)
+        {
+            if (scene.path == ScenePath) EditorApplication.delayCall += FocusSceneView;
+        }
+
+        /// <summary>Mengarahkan Scene view ke meja (mode 2D) supaya preview langsung terlihat.</summary>
+        [MenuItem("Billiard 2D/Fokus Scene View ke Meja")]
+        public static void FocusSceneView()
+        {
+            SceneView sv = SceneView.lastActiveSceneView;
+            if (sv == null) return;
+            sv.in2DMode = true;
+            sv.LookAt(Vector3.zero, Quaternion.identity, 4.6f, true);
+            sv.Repaint();
         }
 
         static void AutoSetup()
@@ -36,6 +53,7 @@ namespace Billiard2D.EditorTools
             {
                 EnsureBuildSettings();
                 if (string.IsNullOrEmpty(active.path) && !active.isDirty) EditorSceneManager.OpenScene(ScenePath);
+                if (SceneManager.GetActiveScene().path == ScenePath) EditorApplication.delayCall += FocusSceneView;
             }
         }
 
@@ -52,6 +70,7 @@ namespace Billiard2D.EditorTools
             if (!File.Exists(ScenePath)) { CreateSceneMenu(); return; }
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             EditorSceneManager.OpenScene(ScenePath);
+            EditorApplication.delayCall += FocusSceneView;
         }
 
         static void CreateScene()
@@ -63,6 +82,7 @@ namespace Billiard2D.EditorTools
             EditorSceneManager.SaveScene(scene, ScenePath);
             EnsureBuildSettings();
             AssetDatabase.Refresh();
+            EditorApplication.delayCall += FocusSceneView;
             Debug.Log("[Billiard2D] Scene dibuat: " + ScenePath + " - tekan Play untuk bermain.");
         }
 
