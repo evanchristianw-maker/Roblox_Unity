@@ -1,4 +1,3 @@
-
 using System.Collections;
 using UnityEngine;
 
@@ -32,6 +31,12 @@ public class PlayerShield : MonoBehaviour
         IsProtected = true;
 
         Debug.Log("MAGIC SHIELD AKTIF! PLAYER TERLINDUNGI.");
+
+        // Putar suara ketika Magic Shield diaktifkan.
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlayMagicShieldSound();
+        }
 
         // Tampilkan efek visual perlindungan.
         if (shieldEffectPrefab != null)

@@ -1,4 +1,3 @@
-
 using System.Collections;
 using UnityEngine;
 
@@ -8,12 +7,12 @@ public class PredatorFishAI : MonoBehaviour
     public Transform player;
 
     [Header("Movement Settings")]
-    public float moveSpeed = 2f;
-    public float detectionDistance = 10f;
+    public float moveSpeed = 0.8f;
+    public float detectionDistance = 20f;
 
     [Header("Eating Effect")]
     public GameObject eatEffectPrefab;
-    public float effectDuration = 1.5f;
+    public float effectDuration = 0.2f;
 
     [Header("Respawn Settings")]
     public float respawnDelay = 1.5f;
@@ -26,18 +25,20 @@ public class PredatorFishAI : MonoBehaviour
 
     private Vector3 playerStartPosition;
 
-    void Start()
+    private void Start()
     {
         spriteRenderer = GetComponent<SpriteRenderer>();
 
-        // Cari Player.
+        // Cari Player berdasarkan Tag.
         if (player == null)
         {
             GameObject playerObject =
                 GameObject.FindGameObjectWithTag("Player");
 
             if (playerObject != null)
+            {
                 player = playerObject.transform;
+            }
         }
 
         // Simpan posisi awal Player.
@@ -46,13 +47,21 @@ public class PredatorFishAI : MonoBehaviour
             playerStartPosition = player.position;
             fishEating = player.GetComponent<FishEating>();
         }
+        else
+        {
+            Debug.LogError("Player tidak ditemukan!");
+        }
 
-        // Cari LifeManager, termasuk pada objek nonaktif.
+        // Cari LifeManager.
         lifeManager = FindObjectOfType<LifeManager>(true);
     }
 
-    void Update()
+    private void Update()
     {
+        // Hentikan pergerakan ketika permainan selesai.
+        if (Time.timeScale == 0f)
+            return;
+
         if (player == null || playerCaught)
             return;
 
@@ -61,6 +70,7 @@ public class PredatorFishAI : MonoBehaviour
             player.position
         );
 
+        // Kejar Player jika berada dalam jarak deteksi.
         if (distance <= detectionDistance)
         {
             Vector2 direction =
@@ -69,6 +79,7 @@ public class PredatorFishAI : MonoBehaviour
             transform.position +=
                 (Vector3)(direction * moveSpeed * Time.deltaTime);
 
+            // Atur arah sprite Predator.
             if (spriteRenderer != null && direction.x != 0)
             {
                 spriteRenderer.flipX = direction.x < 0;
@@ -88,41 +99,79 @@ public class PredatorFishAI : MonoBehaviour
 
     private void TryCatchPlayer(Collider2D other)
     {
-        if (playerCaught)
+        if (Time.timeScale == 0f || playerCaught)
             return;
 
-        // Hanya Player yang dapat ditangkap Predator.
-        if (!other.CompareTag("Player"))
+        // Pastikan yang tersentuh adalah Player.
+        if (!other.CompareTag("Player") &&
+            !other.transform.root.CompareTag("Player"))
             return;
 
-        // Periksa perlindungan Magic Shield.
+        // Gunakan Player utama yang sudah ditentukan.
+        if (player == null)
+            return;
+
+        GameObject playerObject = player.gameObject;
+
+        // Periksa Magic Shield.
         PlayerShield shield =
-            other.GetComponent<PlayerShield>();
+            other.GetComponentInParent<PlayerShield>();
 
         if (shield != null && shield.IsProtected)
+        {
             return;
+        }
 
-        CatchPlayer(other.gameObject);
+        CatchPlayer(playerObject);
     }
 
     private void CatchPlayer(GameObject playerObject)
     {
-        if (playerCaught)
+        if (playerCaught || Time.timeScale == 0f)
             return;
 
         playerCaught = true;
 
-        Debug.Log("PLAYER TERTANGKAP IKAN PREDATOR!");
+        Debug.Log("PLAYER DIMAKAN PREDATOR!");
 
-        // Kurangi satu nyawa.
+        // Putar suara ketika Player tertangkap Predator.
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlayPlayerCaughtSound();
+        }
+
+        // Simpan posisi Player saat terkena Predator.
+        Vector3 caughtPosition = playerObject.transform.position;
+
+        // Tampilkan efek makan.
+        if (eatEffectPrefab != null)
+        {
+            GameObject effect = Instantiate(
+                eatEffectPrefab,
+                caughtPosition,
+                Quaternion.identity
+            );
+
+            Destroy(effect, effectDuration);
+        }
+
+        // Cari LifeManager jika belum ditemukan.
         if (lifeManager == null)
         {
             lifeManager = FindObjectOfType<LifeManager>(true);
         }
 
+        // Kurangi nyawa Player.
         if (lifeManager != null)
         {
             lifeManager.TakeDamage();
+
+            // Putar suara ketika Player kehilangan nyawa.
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlayLoseLifeSound();
+            }
+
             Debug.Log("NYAWA PLAYER BERKURANG!");
         }
         else
@@ -130,42 +179,32 @@ public class PredatorFishAI : MonoBehaviour
             Debug.LogError("LifeManager tidak ditemukan!");
         }
 
-        // Reset Score dan munculkan kembali ikan mini.
-        if (fishEating == null)
+        // Jika nyawa habis, Player tetap hilang.
+        if (Time.timeScale == 0f)
         {
-            fishEating = playerObject.GetComponent<FishEating>();
+            playerObject.SetActive(false);
+
+            Debug.Log("GAME OVER! PLAYER TETAP HILANG.");
+
+            return;
         }
 
+        // Reset skor dan kembalikan ikan yang sudah dimakan.
         if (fishEating == null)
         {
-            fishEating = FindObjectOfType<FishEating>();
+            fishEating =
+                playerObject.GetComponent<FishEating>();
         }
 
         if (fishEating != null)
         {
             fishEating.ResetAfterCaught();
-            Debug.Log("SCORE RESET DAN IKAN MINI DIMUNCULKAN KEMBALI!");
-        }
-        else
-        {
-            Debug.LogError("FishEating tidak ditemukan!");
-        }
-
-        // Tampilkan efek gelembung.
-        if (eatEffectPrefab != null)
-        {
-            GameObject effect = Instantiate(
-                eatEffectPrefab,
-                playerObject.transform.position,
-                Quaternion.identity
-            );
-
-            Destroy(effect, effectDuration);
         }
 
         // Kembalikan Player ke posisi awal.
         playerObject.transform.position = playerStartPosition;
 
+        // Hentikan kecepatan Player.
         Rigidbody2D playerRb =
             playerObject.GetComponent<Rigidbody2D>();
 
@@ -175,16 +214,27 @@ public class PredatorFishAI : MonoBehaviour
             playerRb.angularVelocity = 0f;
         }
 
-        // Predator tetap berada di posisi terakhir.
-        StartCoroutine(ResumeChasing());
+        // Hilangkan Player dari layar.
+        playerObject.SetActive(false);
+
+        // Munculkan kembali Player setelah jeda.
+        StartCoroutine(RespawnPlayer(playerObject));
     }
 
-    private IEnumerator ResumeChasing()
+    private IEnumerator RespawnPlayer(GameObject playerObject)
     {
         yield return new WaitForSeconds(respawnDelay);
 
+        // Jangan munculkan Player jika permainan sudah selesai.
+        if (Time.timeScale == 0f)
+            yield break;
+
+        // Aktifkan kembali Player.
+        playerObject.SetActive(true);
+
         playerCaught = false;
 
+        Debug.Log("PLAYER MUNCUL KEMBALI!");
         Debug.Log("PREDATOR MELANJUTKAN PENGEJARAN!");
     }
 }

@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -9,36 +8,81 @@ public class LifeManager : MonoBehaviour
     public Sprite heartFull;
     public Sprite heartEmpty;
 
-    private int currentLives;
+    [Header("Lose Settings")]
+    public GameObject losePanel;
 
-    void Start()
+    private int currentLives;
+    private bool isGameOver = false;
+
+    private void Start()
     {
+        Time.timeScale = 1f;
+
         currentLives = hearts.Length;
+        isGameOver = false;
+
         UpdateHearts();
+
+        if (losePanel != null)
+            losePanel.SetActive(false);
     }
 
     public void TakeDamage()
     {
-        if (currentLives <= 0) return;
+        if (isGameOver || currentLives <= 0)
+            return;
 
         currentLives--;
+
         UpdateHearts();
 
-        Debug.Log("Nyawa tersisa: " + currentLives);
+        Debug.Log("NYAWA TERSISA: " + currentLives);
 
         if (currentLives <= 0)
-        {
-            Debug.Log("GAME OVER!");
-        }
+            GameOver();
     }
 
-    void UpdateHearts()
+    private void UpdateHearts()
     {
         for (int i = 0; i < hearts.Length; i++)
         {
-            hearts[i].sprite = i < currentLives
-                ? heartFull
-                : heartEmpty;
+            if (hearts[i] != null)
+            {
+                hearts[i].sprite =
+                    i < currentLives ? heartFull : heartEmpty;
+            }
         }
+    }
+
+    private void GameOver()
+    {
+        if (isGameOver)
+            return;
+
+        isGameOver = true;
+
+        Debug.Log("GAME OVER! PERMAINAN SELESAI!");
+
+        // Putar suara ketika Player mengalami Game Over.
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlayGameOverSound();
+        }
+
+        // Hentikan musik gameplay.
+        GameplayManager gameplayManager =
+            FindObjectOfType<GameplayManager>();
+
+        if (gameplayManager != null)
+        {
+            gameplayManager.StopGameplayMusic();
+        }
+
+        // Tampilkan Lose Panel.
+        if (losePanel != null)
+            losePanel.SetActive(true);
+
+        // Hentikan seluruh aktivitas berbasis waktu.
+        Time.timeScale = 0f;
     }
 }

@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using System.Collections;
 
@@ -19,7 +18,7 @@ public class BubbleSpawnerUI : MonoBehaviour
     private Coroutine spawnCoroutine;
     private bool isSpawning;
 
-    void Start()
+    private void Start()
     {
         if (bubblePrefab == null || bubbleContainer == null)
         {
@@ -28,17 +27,39 @@ public class BubbleSpawnerUI : MonoBehaviour
             return;
         }
 
+        StartSpawning();
+    }
+
+    private void Update()
+    {
+        // Hentikan proses spawn ketika Win atau Lose.
+        if (Time.timeScale == 0f)
+        {
+            StopSpawning();
+        }
+        else if (!isSpawning)
+        {
+            StartSpawning();
+        }
+    }
+
+    public void StartSpawning()
+    {
+        if (isSpawning || bubblePrefab == null || bubbleContainer == null)
+            return;
+
         isSpawning = true;
         spawnCoroutine = StartCoroutine(SpawnBubbles());
     }
 
-    IEnumerator SpawnBubbles()
+    private IEnumerator SpawnBubbles()
     {
         while (isSpawning)
         {
-            if (bubblePrefab != null &&
-                bubbleContainer != null &&
-                bubbleContainer.childCount < maxBubbles)
+            if (Time.timeScale == 0f)
+                break;
+
+            if (bubbleContainer.childCount < maxBubbles)
             {
                 GameObject bubble = Instantiate(
                     bubblePrefab,
@@ -56,17 +77,14 @@ public class BubbleSpawnerUI : MonoBehaviour
 
                     float size = Random.Range(minSize, maxSize);
 
-                    // Posisi horizontal acak
                     float x = Random.Range(
                         -width / 2f + size / 2f,
                         width / 2f - size / 2f
                     );
 
-                    // Mulai dari bawah container
                     float y = -height / 2f - size / 2f;
 
                     rect.sizeDelta = new Vector2(size, size);
-
                     rect.anchoredPosition = new Vector2(x, y);
 
                     bubble.transform.SetAsLastSibling();
@@ -75,9 +93,12 @@ public class BubbleSpawnerUI : MonoBehaviour
 
             yield return new WaitForSeconds(spawnInterval);
         }
+
+        isSpawning = false;
+        spawnCoroutine = null;
     }
 
-    public void StopAndClearBubbles()
+    public void StopSpawning()
     {
         isSpawning = false;
 
@@ -86,6 +107,11 @@ public class BubbleSpawnerUI : MonoBehaviour
             StopCoroutine(spawnCoroutine);
             spawnCoroutine = null;
         }
+    }
+
+    public void StopAndClearBubbles()
+    {
+        StopSpawning();
 
         if (bubbleContainer != null)
         {
