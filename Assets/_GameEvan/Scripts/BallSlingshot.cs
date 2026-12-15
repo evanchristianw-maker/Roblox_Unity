@@ -84,7 +84,7 @@ public class BallSlingshot : MonoBehaviour
             return;
         }
 
-        // Hanya pantau kondisi keluar layar, diam, atau timeout 4 detik saat masih InAir
+        // Hanya pantau kondisi keluar layar, diam, atau timeout saat masih InAir
         if (currentState == ShotState.InAir)
         {
             airElapsedTime += Time.deltaTime;
@@ -112,7 +112,7 @@ public class BallSlingshot : MonoBehaviour
                 idleTimer = 0f;
             }
 
-            // 3. Terlalu lama di udara / nyangkut (4 detik) -> langsung reset
+            // 3. Terlalu lama di udara / nyangkut -> langsung reset
             if (airElapsedTime >= maxAirDuration)
             {
                 ResetBall(true);
@@ -169,7 +169,6 @@ public class BallSlingshot : MonoBehaviour
         }
     }
 
-    // Deteksi menyentuh lantai (hanya aktif jika masih InAir; diabaikan jika sudah Scored)
     // Deteksi menyentuh lantai (hanya aktif jika masih InAir; diabaikan jika sudah Scored)
     private void OnCollisionEnter2D(Collision2D collision)
     {
@@ -230,6 +229,8 @@ public class BallSlingshot : MonoBehaviour
         rb.bodyType = RigidbodyType2D.Dynamic;
         rb.velocity = velocity;
         rb.angularVelocity = -velocity.x * 35f;
+
+        AudioManagerEvan.Instance?.PlayShoot();
     }
 
     // Dipanggil oleh Basket_GoalTrigger atau CheckRingEntry tepat saat bola masuk ke dalam ring

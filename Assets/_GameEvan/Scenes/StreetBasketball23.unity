@@ -390,6 +390,11 @@ PrefabInstance:
       propertyPath: m_Name
       value: Prefab_GameEvan
       objectReference: {fileID: 0}
+    - target: {fileID: 6234293527768392813, guid: ac6ba7f0b4956254b80de2e3b64f1f3d,
+        type: 3}
+      propertyPath: m_Camera
+      value: 
+      objectReference: {fileID: 19720747}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
