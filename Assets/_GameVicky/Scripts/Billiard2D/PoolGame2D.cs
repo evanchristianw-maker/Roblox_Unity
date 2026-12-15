@@ -1,341 +1,178 @@
+// =====================================================================================
+//  PoolGame2D.cs  -  OTAK GAME: alur giliran, aturan 8 Ball Pool, input, tampilan bidikan
+// -------------------------------------------------------------------------------------
+//  Script ini menempel di objek "Billiard2D_Game" di Hierarchy.
+//  Semua objek visual (meja, bola, tongkat, garis bidik, suara) SUDAH ADA di scene dan
+//  ditautkan lewat kolom Inspector di bawah. Script ini hanya menggerakkannya.
+//
+//  PETA ISI FILE (cari dengan Ctrl+F pada kode "[Bagian ...]"):
+//    [Bagian 1]  Tautan objek scene (kolom Inspector)
+//    [Bagian 2]  Variabel status game
+//    [Bagian 3]  Awake / persiapan
+//    [Bagian 4]  Bola: membuat, menyusun segitiga (RackBalls), daftar bola/target
+//    [Bagian 5]  Alur permainan: menu, mulai game, giliran (BeginTurn), giliran komputer (AITurn), menembak (DoShot)
+//    [Bagian 6]  Event dari fisika (suara + pencatat aturan)
+//    [Bagian 7]  ATURAN 8 BALL POOL: CheckSettled, EndShot (foul, grup solid/stripe, menang/kalah)
+//    [Bagian 8]  Update & input pemain (membidik, menarik tongkat, menaruh bola putih)
+//    [Bagian 9]  Tampilan: sinkron posisi bola, tongkat, garis bidik
+//
+//  Untuk digabung ke game hub: berlangganan event PoolGame2D.ExitRequested.
+// =====================================================================================
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace Billiard2D
 {
-    /// <summary>
-    /// 8 Ball Pool 2D. Taruh komponen ini pada 1 GameObject kosong (scene Billiard2D.unity sudah berisi ini).
-    /// Semua objek dibuat lewat kode. Untuk digabung ke game hub: berlangganan PoolGame2D.ExitRequested.
-    /// </summary>
-    [ExecuteAlways]
     public partial class PoolGame2D : MonoBehaviour
     {
         public static PoolGame2D Instance;
-        public static event System.Action ExitRequested;
+        public static event System.Action ExitRequested;          // dipicu tombol "Kembali ke Menu Game"
         public static bool HasExitListeners { get { return ExitRequested != null; } }
 
-        public Difficulty difficulty = Difficulty.Normal;
+        public Difficulty difficulty = Difficulty.Normal;         // level yang dipilih di menu
 
-        PoolPhysics phys;
-        readonly List<Ball> balls = new List<Ball>();
-        Ball cue;
-        Camera cam;
-        AudioSource sfx;
-        AudioClip clipBall, clipCushion, clipPocket, clipCue;
-        Transform ballRoot;
-        Shader ballShader;
-        bool useShader;
-        Sprite shadowSprite;
-        readonly Dictionary<int, Texture2D> ballTex = new Dictionary<int, Texture2D>();
-        readonly Dictionary<int, Sprite> bakedSprites = new Dictionary<int, Sprite>();
-        SpriteRenderer cueSr, cueShadowSr;
-        LineRenderer aimLine, objLine, cueLine, ghostRing, headLine, calledRing;
-        readonly LineRenderer[] pocketRings = new LineRenderer[6];
-        Material lineMat;
-        Vector2 tableSize;
+        // ============================================================================
+        // [Bagian 1]  TAUTAN OBJEK SCENE (otomatis terisi oleh menu Billiard 2D > Bangun Scene)
+        // ============================================================================
+        [Header("Kamera")]
+        public Camera cam;                                        // kamera orthographic (2D)
 
-        float acc;
-        bool anyMoving;
+        [Header("Bola: urutan harus nomor 0 (putih) sampai 15")]
+        public BallView[] ballViews = new BallView[16];
+
+        [Header("Tongkat")]
+        public Transform cueRoot;                                 // ujung tongkat (titik putar)
+        public Transform cueShadowRoot;                           // bayangan tongkat
+
+        [Header("Garis bidik & penanda")]
+        public LineRenderer aimLine;                              // garis dari bola putih ke ghost ball
+        public LineRenderer objLine;                              // arah bola target setelah dipukul
+        public LineRenderer cueLine;                              // arah bola putih setelah tumbukan/pantulan
+        public LineRenderer ghostRing;                            // lingkaran ghost ball / penanda penempatan
+        public LineRenderer headLine;                             // garis batas area break
+        public LineRenderer calledRing;                           // penanda kantong yang dipanggil komputer
+        public LineRenderer[] pocketRings = new LineRenderer[6];  // lingkaran pilihan kantong (bola 8)
+
+        [Header("Suara (boleh diganti dengan file audio lain)")]
+        public AudioSource sfx;
+        public AudioClip clipBall;                                // bola menabrak bola
+        public AudioClip clipCushion;                             // bola menabrak bantalan
+        public AudioClip clipPocket;                              // bola masuk kantong
+        public AudioClip clipCue;                                 // tongkat memukul bola putih
+
+        [Header("Gambar untuk UI (HUD)")]
+        public Texture2D[] ballIcons = new Texture2D[16];         // ikon bola di panel pemain
+        public Texture2D circleTex;                               // lingkaran untuk pad spin
+
+        // ============================================================================
+        // [Bagian 2]  VARIABEL STATUS GAME
+        // ============================================================================
+        PoolPhysics phys;                                         // mesin fisika
+        readonly List<Ball> balls = new List<Ball>();             // data semua bola yang aktif
+        Ball cue;                                                 // bola putih
+        readonly Material[] ballMats = new Material[16];          // salinan material tiap bola (untuk memutar angka)
+
+        float acc;                                                // sisa waktu yang belum dipakai fisika
+        bool anyMoving;                                           // masih ada bola bergerak?
 
         GState state = GState.Menu;
         bool paused;
-        int current;
-        readonly int[] group = { -1, -1 };
-        bool breakShot = true;
-        bool ballInHand, kitchenOnly, placeValid = true;
+        int current;                                              // yang sedang jalan: 0 = pemain, 1 = komputer
+        readonly int[] group = { -1, -1 };                        // grup tiap pemain: -1 belum ada (meja terbuka), 0 solid, 1 stripe
+        bool breakShot = true;                                    // true = tembakan pertama (break)
+        bool ballInHand, kitchenOnly, placeValid = true;          // bola di tangan; hanya boleh di area break; posisi valid?
         int winner = -1;
         string endReason = "";
-        int dropping;
+        int dropping;                                             // jumlah bola yang sedang animasi jatuh
 
-        float aimAngle;
-        float power = 0.5f;
-        Vector2 spin, spinUsed;
-        bool pulling;
+        float aimAngle;                                           // arah bidik (derajat)
+        float power = 0.5f;                                       // kekuatan 0..1
+        Vector2 spin, spinUsed;                                   // spin pilihan pemain (x = samping, y = atas/bawah)
+        bool pulling;                                             // sedang menarik tongkat dengan mouse?
         Vector2 pullStart, pullDir;
-        int calledPocket = -1;
-        float cuePull = 0.1f;
+        int calledPocket = -1;                                    // kantong yang dipanggil untuk bola 8
+        float cuePull = 0.1f;                                     // jarak tongkat ditarik ke belakang (animasi)
 
-        readonly List<Ball> pocketedThisShot = new List<Ball>();
-        Ball firstHit;
-        bool railAfterContact;
-        int ownRemainingAtStart;
+        // pencatat satu tembakan (dipakai EndShot untuk menilai aturan)
+        readonly List<Ball> pocketedThisShot = new List<Ball>();  // bola yang masuk pada tembakan ini
+        Ball firstHit;                                            // bola pertama yang disentuh bola putih
+        bool railAfterContact;                                    // ada bola menyentuh bantalan setelah tumbukan?
+        int ownRemainingAtStart;                                  // sisa bola grup sendiri sebelum menembak
         float shotTimer, stillTime;
 
         Vector3 prevMouse;
-        string toast = "";
+        string toast = "";                                        // pesan singkat di layar
         float toastTime;
         bool toastWarn;
 
-        float demoT;
+        float demoT;                                              // demo break otomatis di menu
         bool demoRunning;
 
-        // ------------------------------------------------------------ setup
-        bool built;
-
-        static void Kill(Object o)
+        // ============================================================================
+        // [Bagian 3]  PERSIAPAN
+        // ============================================================================
+        void Awake()
         {
-            if (o == null) return;
-            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
-        }
+            if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+            Instance = this;
+            Application.runInBackground = true;
+            QualitySettings.vSyncCount = 1;           // sinkron dengan refresh monitor (gerak mulus)
+            QualitySettings.antiAliasing = 4;         // tepi garis lebih halus
 
-        void OnEnable()
-        {
-            if (Instance != null && Instance != this)
+            if (cam == null) cam = Camera.main;
+            if (cam == null || ballViews == null || ballViews.Length < 16 || ballViews[0] == null)
             {
-                if (Application.isPlaying) Destroy(gameObject);
+                Debug.LogError("[Billiard2D] Scene belum lengkap. Pakai menu: Billiard 2D > Bangun Ulang Scene dari Aset.");
+                enabled = false;
                 return;
             }
-            Instance = this;
-            Setup();
-        }
+            // buat salinan material tiap bola, supaya setiap bola bisa punya orientasi sendiri
+            for (int i = 0; i < 16; i++) ballMats[i] = ballViews[i].rend.material;
 
-        void OnDisable()
-        {
-            if (!Application.isPlaying)
-            {
-                Teardown();
-                if (Instance == this) Instance = null;
-            }
+            phys = new PoolPhysics(balls);
+            phys.BallHit = OnBallBall;                // daftarkan event fisika
+            phys.CushionHit = OnCushion;
+            phys.Pocketed = OnPocket;
+
+            GoToMenu();
         }
 
         void OnDestroy()
         {
-            if (Application.isPlaying) Time.timeScale = 1f;
+            Time.timeScale = 1f;
             if (Instance == this) Instance = null;
         }
 
-        void Teardown()
-        {
-            StopAllCoroutines();
-            for (int i = transform.childCount - 1; i >= 0; i--) Kill(transform.GetChild(i).gameObject);
-            balls.Clear();
-            foreach (KeyValuePair<int, Texture2D> kv in ballTex) Kill(kv.Value);
-            foreach (KeyValuePair<int, Sprite> kv in bakedSprites) { if (kv.Value != null) { Kill(kv.Value.texture); Kill(kv.Value); } }
-            ballTex.Clear();
-            bakedSprites.Clear();
-            built = false;
-        }
-
-        // Dipakai di Play maupun di mode edit (preview di Scene/Game view, tidak ikut tersimpan di scene).
-        void Setup()
-        {
-            Teardown();
-            if (Application.isPlaying)
-            {
-                Application.runInBackground = true;
-                QualitySettings.vSyncCount = 1;
-                QualitySettings.antiAliasing = 4;
-            }
-            BuildWorld();
-            GoToMenu();
-            FitCamera();
-            built = true;
-            if (!Application.isPlaying)
-            {
-                SyncVisuals();
-                MarkDontSave();
-            }
-        }
-
-        void MarkDontSave()
-        {
-            foreach (Transform t in GetComponentsInChildren<Transform>(true))
-                if (t != transform) t.gameObject.hideFlags = HideFlags.DontSave;
-        }
-
-        void BuildWorld()
-        {
-            GameObject camGO = new GameObject("Billiard2D_Camera");
-            camGO.transform.SetParent(transform, false);
-            camGO.transform.position = new Vector3(0f, 0f, -10f);
-            camGO.tag = "MainCamera";
-            cam = camGO.AddComponent<Camera>();
-            cam.orthographic = true;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.045f, 0.05f, 0.07f);
-            cam.nearClipPlane = 0.1f;
-            cam.farClipPlane = 50f;
-            if (FindObjectOfType<AudioListener>() == null) camGO.AddComponent<AudioListener>();
-
-            Sprite tableSprite = Art.TableSprite(out tableSize);
-            GameObject tgo = new GameObject("Table");
-            tgo.transform.SetParent(transform, false);
-            tgo.transform.position = new Vector3(0f, 0f, 5f);
-            SpriteRenderer tsr = tgo.AddComponent<SpriteRenderer>();
-            tsr.sprite = tableSprite;
-            tsr.sortingOrder = 0;
-
-            shadowSprite = Art.ShadowSprite(2f * Cfg.R * 2.1f);
-            ballShader = Resources.Load<Shader>("Billiard2D/BallSphere");
-            useShader = ballShader != null && ballShader.isSupported;
-
-            if (Application.isPlaying)
-            {
-                GameObject ag = new GameObject("Audio");
-                ag.transform.SetParent(transform, false);
-                sfx = ag.AddComponent<AudioSource>();
-                sfx.playOnAwake = false;
-                sfx.spatialBlend = 0f;
-                clipBall = SoundFactory.BallHit();
-                clipCushion = SoundFactory.Cushion();
-                clipPocket = SoundFactory.Pocket();
-                clipCue = SoundFactory.CueHit();
-            }
-            else sfx = null;
-
-            lineMat = new Material(Shader.Find("Sprites/Default"));
-            aimLine = MakeLine("AimLine", 0.014f, 2, false, 30);
-            objLine = MakeLine("ObjLine", 0.012f, 2, false, 30);
-            cueLine = MakeLine("CueLine", 0.010f, 2, false, 30);
-            ghostRing = MakeLine("GhostRing", 0.012f, 48, true, 31);
-            headLine = MakeLine("HeadLine", 0.02f, 2, false, 5);
-            calledRing = MakeLine("CalledRing", 0.03f, 48, true, 32);
-            for (int i = 0; i < 6; i++) pocketRings[i] = MakeLine("PocketRing" + i, 0.02f, 48, true, 32);
-            headLine.SetPosition(0, new Vector3(Cfg.HeadX, -Cfg.W * 0.5f, 0f));
-            headLine.SetPosition(1, new Vector3(Cfg.HeadX, Cfg.W * 0.5f, 0f));
-            SetLineColor(headLine, new Color(1f, 1f, 1f, 0.35f));
-
-            Sprite cueSprite = Art.CueSprite(4.6f);
-            GameObject cg = new GameObject("Cue");
-            cg.transform.SetParent(transform, false);
-            cueSr = cg.AddComponent<SpriteRenderer>();
-            cueSr.sprite = cueSprite;
-            cueSr.sortingOrder = 40;
-            GameObject cs = new GameObject("CueShadow");
-            cs.transform.SetParent(transform, false);
-            cueShadowSr = cs.AddComponent<SpriteRenderer>();
-            cueShadowSr.sprite = cueSprite;
-            cueShadowSr.color = new Color(0f, 0f, 0f, 0.28f);
-            cueShadowSr.sortingOrder = 38;
-            cueSr.enabled = false;
-            cueShadowSr.enabled = false;
-
-            GameObject br = new GameObject("Balls");
-            br.transform.SetParent(transform, false);
-            ballRoot = br.transform;
-
-            phys = new PoolPhysics(balls);
-            phys.BallHit = OnBallBall;
-            phys.CushionHit = OnCushion;
-            phys.Pocketed = OnPocket;
-        }
-
-        LineRenderer MakeLine(string name, float width, int pts, bool loop, int order)
-        {
-            GameObject g = new GameObject(name);
-            g.transform.SetParent(transform, false);
-            LineRenderer lr = g.AddComponent<LineRenderer>();
-            lr.sharedMaterial = lineMat;
-            lr.startWidth = width;
-            lr.endWidth = width;
-            lr.positionCount = pts;
-            lr.useWorldSpace = true;
-            lr.loop = loop;
-            lr.numCapVertices = 6;
-            lr.numCornerVertices = 4;
-            lr.sortingOrder = order;
-            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            lr.receiveShadows = false;
-            lr.enabled = false;
-            SetLineColor(lr, Color.white);
-            return lr;
-        }
-
-        static void SetLineColor(LineRenderer lr, Color c)
-        {
-            lr.startColor = c;
-            lr.endColor = c;
-        }
-
-        static void SetCircle(LineRenderer lr, Vector2 center, float radius)
-        {
-            int n = lr.positionCount;
-            for (int i = 0; i < n; i++)
-            {
-                float a = (i / (float)n) * Mathf.PI * 2f;
-                lr.SetPosition(i, new Vector3(center.x + Mathf.Cos(a) * radius, center.y + Mathf.Sin(a) * radius, 0f));
-            }
-        }
-
-        // ------------------------------------------------------------ bola
-        Texture2D GetBallTex(int n)
-        {
-            Texture2D t;
-            if (!ballTex.TryGetValue(n, out t)) { t = Art.BallTexture(n, 768); ballTex[n] = t; }
-            return t;
-        }
-
-        Sprite GetBaked(int n)
-        {
-            Sprite s;
-            if (!bakedSprites.TryGetValue(n, out s)) { s = Art.BallBaked(n, 128); bakedSprites[n] = s; }
-            return s;
-        }
-
+        // ============================================================================
+        // [Bagian 4]  BOLA
+        // ============================================================================
+        // Mengaktifkan objek bola nomor n di scene dan mengisinya dengan data awal.
         Ball MakeBall(int n, Vector2 pos)
         {
+            BallView v = ballViews[n];
             Ball b = new Ball();
             b.number = n;
             b.pos = pos;
             b.InitOrientation();
-
-            GameObject root = new GameObject(n == 0 ? "CueBall" : "Ball_" + n);
-            root.transform.SetParent(ballRoot, false);
-            b.root = root;
-            b.tr = root.transform;
-
-            if (useShader)
-            {
-                GameObject q = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                DestroyImmediate(q.GetComponent<Collider>());
-                q.name = "Sphere";
-                q.transform.SetParent(root.transform, false);
-                q.transform.localScale = Vector3.one * (2f * Cfg.R * 1.06f);
-                MeshRenderer mr = q.GetComponent<MeshRenderer>();
-                Material m = new Material(ballShader);
-                m.mainTexture = GetBallTex(n);
-                m.SetFloat("_TexSize", 768f);
-                mr.sharedMaterial = m;
-                mr.sortingOrder = 20;
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                mr.receiveShadows = false;
-                b.rend = mr;
-                b.mat = m;
-            }
-            else
-            {
-                GameObject sg = new GameObject("Sprite");
-                sg.transform.SetParent(root.transform, false);
-                SpriteRenderer sr = sg.AddComponent<SpriteRenderer>();
-                sr.sprite = GetBaked(n);
-                sr.sortingOrder = 20;
-                b.spriteRend = sr;
-            }
-
-            GameObject sh = new GameObject("Shadow_" + n);
-            sh.transform.SetParent(ballRoot, false);
-            SpriteRenderer ssr = sh.AddComponent<SpriteRenderer>();
-            ssr.sprite = shadowSprite;
-            ssr.color = new Color(0f, 0f, 0f, 0.42f);
-            ssr.sortingOrder = 10;
-            b.shadowSr = ssr;
-            b.shadowTr = sh.transform;
-
+            b.view = v;
+            b.root = v.gameObject;
+            b.tr = v.transform;
+            b.mat = ballMats[n];
+            b.shadowTr = v.shadow;
+            b.shadowSr = v.shadowSr;
+            v.gameObject.SetActive(true);
+            v.shadow.gameObject.SetActive(true);
+            b.tr.localScale = Vector3.one;
+            b.shadowSr.color = new Color(0f, 0f, 0f, 0.42f);
             balls.Add(b);
             return b;
         }
 
+        // Mengosongkan data bola (objek tetap ada di scene, hanya dipakai ulang).
         void ClearBalls()
         {
             StopAllCoroutines();
-            for (int i = 0; i < balls.Count; i++)
-            {
-                Ball b = balls[i];
-                if (b.mat != null) Kill(b.mat);
-                if (b.root != null) Kill(b.root);
-                if (b.shadowTr != null) Kill(b.shadowTr.gameObject);
-            }
             balls.Clear();
             dropping = 0;
             pocketedThisShot.Clear();
@@ -344,6 +181,8 @@ namespace Billiard2D
             acc = 0f;
         }
 
+        // Menyusun 15 bola dalam segitiga + bola putih di head spot.
+        // Aturan susunan: bola 8 di tengah baris ke-3, dua sudut belakang = satu solid & satu stripe, sisanya acak.
         void RackBalls()
         {
             ClearBalls();
@@ -358,14 +197,14 @@ namespace Billiard2D
             rest.AddRange(stripes);
             Cfg.Shuffle(rest);
             int[] layout = new int[15];
-            layout[4] = 8;
+            layout[4] = 8;                                                     // bola 8 di tengah
             if (Random.value < 0.5f) { layout[10] = cornerA; layout[14] = cornerB; }
-            else { layout[10] = cornerB; layout[14] = cornerA; }
+            else { layout[10] = cornerB; layout[14] = cornerA; }               // dua sudut belakang
             int ri = 0;
             for (int i = 0; i < 15; i++) if (layout[i] == 0) layout[i] = rest[ri++];
 
-            float dx = 2f * Cfg.R * 0.8660254f * 1.002f;
-            float dy = 2f * Cfg.R * 1.002f;
+            float dx = 2f * Cfg.R * 0.8660254f * 1.002f;                       // jarak antar baris (segitiga sama sisi)
+            float dy = 2f * Cfg.R * 1.002f;                                    // jarak antar bola satu baris
             int idx = 0;
             for (int row = 0; row < 5; row++)
                 for (int j = 0; j <= row; j++)
@@ -379,6 +218,7 @@ namespace Billiard2D
             return null;
         }
 
+        // Semua bola selain putih yang masih di meja.
         List<Ball> ObjectBalls()
         {
             List<Ball> l = new List<Ball>();
@@ -386,6 +226,7 @@ namespace Billiard2D
             return l;
         }
 
+        // Sisa bola grup g (0 solid / 1 stripe) di meja.
         int RemainingOf(int g)
         {
             int c = 0;
@@ -399,6 +240,7 @@ namespace Billiard2D
             return c;
         }
 
+        // Apakah bola b milik pemain who (sesuai grupnya)?
         bool IsOwn(int who, Ball b)
         {
             if (group[who] == 0) return b.IsSolid;
@@ -406,6 +248,7 @@ namespace Billiard2D
             return false;
         }
 
+        // Fase bola 8: semua bola grup sendiri sudah habis, tinggal bola 8.
         bool EightPhase(int who)
         {
             if (group[who] < 0) return false;
@@ -414,6 +257,7 @@ namespace Billiard2D
             return e != null && !e.pocketed;
         }
 
+        // Bola yang BOLEH dipukul pertama oleh pemain who.
         List<Ball> TargetsFor(int who)
         {
             List<Ball> l = new List<Ball>();
@@ -422,19 +266,22 @@ namespace Billiard2D
             {
                 Ball b = balls[i];
                 if (b.pocketed || b.IsCue) continue;
-                if (group[who] < 0) { if (!b.IsEight) l.Add(b); }
-                else if (eight) { if (b.IsEight) l.Add(b); }
-                else if (IsOwn(who, b)) l.Add(b);
+                if (group[who] < 0) { if (!b.IsEight) l.Add(b); }       // meja terbuka: semua kecuali bola 8
+                else if (eight) { if (b.IsEight) l.Add(b); }            // fase akhir: hanya bola 8
+                else if (IsOwn(who, b)) l.Add(b);                       // normal: bola grup sendiri
             }
             return l;
         }
 
-        // ------------------------------------------------------------ alur permainan
+        // ============================================================================
+        // [Bagian 5]  ALUR PERMAINAN
+        // ============================================================================
+        // Kembali ke menu utama (bola disusun ulang untuk demo break).
         public void GoToMenu()
         {
             StopAllCoroutines();
             paused = false;
-            if (Application.isPlaying) Time.timeScale = 1f;
+            Time.timeScale = 1f;
             RackBalls();
             state = GState.Menu;
             group[0] = group[1] = -1;
@@ -442,10 +289,11 @@ namespace Billiard2D
             demoT = 0f;
             demoRunning = false;
             HideAimVisuals();
-            cueSr.enabled = false;
-            cueShadowSr.enabled = false;
+            cueRoot.gameObject.SetActive(false);
+            cueShadowRoot.gameObject.SetActive(false);
         }
 
+        // Dipanggil tombol "MULAI MAIN".
         public void StartGame(Difficulty d)
         {
             difficulty = d;
@@ -456,14 +304,15 @@ namespace Billiard2D
             endReason = "";
             group[0] = group[1] = -1;
             breakShot = true;
-            current = 0;
+            current = 0;                       // pemain break lebih dulu
             RackBalls();
-            ballInHand = true;
+            ballInHand = true;                 // bola putih ditaruh di area break
             kitchenOnly = true;
             aimAngle = 0f;
             BeginTurn();
         }
 
+        // Memunculkan kembali bola putih (setelah masuk kantong) di head spot.
         void ReviveCue()
         {
             if (cue.pocketed)
@@ -481,6 +330,7 @@ namespace Billiard2D
             cue.sliding = false;
         }
 
+        // Memulai giliran pemain "current". Dipanggil setelah EndShot.
         void BeginTurn()
         {
             calledPocket = -1;
@@ -502,9 +352,10 @@ namespace Billiard2D
                     OnAimStart();
                 }
             }
-            else StartCoroutine(AITurn());
+            else StartCoroutine(AITurn());     // giliran komputer
         }
 
+        // Mengarahkan bidikan awal ke bola target terdekat (atau ke segitiga saat break).
         void OnAimStart()
         {
             List<Ball> targets = TargetsFor(current);
@@ -520,22 +371,25 @@ namespace Billiard2D
             if (current == 0 && EightPhase(0)) Toast("Bola 8! Klik sebuah kantong untuk memanggilnya", 3.5f, false);
         }
 
+        // ---- GILIRAN KOMPUTER (coroutine = berjalan bertahap lintas frame) ----
         IEnumerator AITurn()
         {
             state = GState.AIThinking;
-            yield return new WaitForSeconds(0.9f);
+            yield return new WaitForSeconds(0.9f);                             // "berpikir"
             List<Ball> targets = TargetsFor(1);
             List<Ball> objs = ObjectBalls();
-            if (ballInHand)
+            if (ballInHand)                                                    // komputer menaruh bola putih
             {
                 ReviveCue();
                 cue.pos = PoolAI2D.ChoosePlacement(objs, targets, phys, difficulty, kitchenOnly, breakShot);
                 ballInHand = false;
                 yield return new WaitForSeconds(0.5f);
             }
-            AIShot plan = PoolAI2D.Plan(cue.pos, objs, targets, phys, difficulty, breakShot);
+            AIShot plan = PoolAI2D.Plan(cue.pos, objs, targets, phys, difficulty, breakShot);   // rencana tembakan (PoolAI2D)
             state = GState.AIAiming;
             calledPocket = plan.calledPocket;
+
+            // memutar bidikan perlahan ke arah tembakan
             float startA = aimAngle;
             float delta = Mathf.DeltaAngle(startA, plan.angle);
             float t = 0f, dur = 1.0f;
@@ -546,6 +400,8 @@ namespace Billiard2D
                 yield return null;
             }
             aimAngle = startA + delta;
+
+            // menarik tongkat ke belakang sesuai kekuatan
             power = plan.power;
             float pullTo = 0.08f + power * 1.0f;
             float from = cuePull;
@@ -557,13 +413,14 @@ namespace Billiard2D
                 yield return null;
             }
             yield return new WaitForSeconds(0.25f);
-            yield return StartCoroutine(DoShot(aimAngle, plan.power, plan.spin));
+            yield return StartCoroutine(DoShot(aimAngle, plan.power, plan.spin));   // tembak
         }
 
+        // Dipanggil saat pemain melepas klik / menekan Space.
         public void TryShoot()
         {
             if (state != GState.Aiming || paused) return;
-            if (EightPhase(0) && calledPocket < 0)
+            if (EightPhase(0) && calledPocket < 0)    // bola 8 wajib memilih kantong
             {
                 Toast("Pilih kantong untuk bola 8 dulu (klik kantong)", 2.5f, true);
                 return;
@@ -571,6 +428,7 @@ namespace Billiard2D
             StartCoroutine(DoShot(aimAngle, power, spin));
         }
 
+        // Animasi tongkat maju, lalu bola putih dipukul dan fisika dimulai.
         IEnumerator DoShot(float angle, float p, Vector2 sp)
         {
             state = GState.Shooting;
@@ -579,13 +437,14 @@ namespace Billiard2D
             float startPull = cuePull;
             float t = 0f;
             const float dur = 0.09f;
-            while (t < dur)
+            while (t < dur)                           // tongkat bergerak maju dengan cepat
             {
                 t += Time.deltaTime;
                 float k = Mathf.Clamp01(t / dur);
                 cuePull = Mathf.Lerp(startPull, -0.02f, k * k);
                 yield return null;
             }
+            // reset pencatat tembakan
             pocketedThisShot.Clear();
             firstHit = null;
             railAfterContact = false;
@@ -593,6 +452,7 @@ namespace Billiard2D
             ownRemainingAtStart = group[current] >= 0 ? RemainingOf(group[current]) : -1;
             shotTimer = 0f;
             stillTime = 0f;
+            // PUKULAN: beri kecepatan + spin pada bola putih (PoolPhysics.Strike)
             PoolPhysics.Strike(cue, Cfg.Dir(angle), Cfg.PowerToSpeed(p), sp.x, sp.y);
             anyMoving = true;
             acc = 0f;
@@ -600,27 +460,32 @@ namespace Billiard2D
             state = GState.BallsMoving;
         }
 
-        // ------------------------------------------------------------ event fisika
+        // ============================================================================
+        // [Bagian 6]  EVENT DARI FISIKA (suara + pencatat aturan)
+        // ============================================================================
         void PlayClip(AudioClip c, float vol)
         {
             if (sfx != null && c != null) sfx.PlayOneShot(c, Mathf.Clamp01(vol));
         }
 
+        // Bola menabrak bola: bunyikan suara; catat bola pertama yang disentuh bola putih.
         void OnBallBall(Ball a, Ball b, float rel)
         {
-            PlayClip(clipBall, Mathf.Clamp01(rel / 12f) * 0.9f + 0.05f);
+            PlayClip(clipBall, Mathf.Clamp01(rel / 12f) * 0.9f + 0.05f);      // makin keras tabrakan, makin keras suara
             if (state != GState.BallsMoving) return;
             if (firstHit != null) return;
             if (a.IsCue) firstHit = b;
             else if (b.IsCue) firstHit = a;
         }
 
+        // Bola menabrak bantalan: bunyikan suara; catat bahwa ada bola menyentuh bantalan setelah tumbukan.
         void OnCushion(Ball b, float speed)
         {
             PlayClip(clipCushion, Mathf.Clamp01(speed / 9f) * 0.8f + 0.05f);
             if (state == GState.BallsMoving && firstHit != null) railAfterContact = true;
         }
 
+        // Bola masuk kantong: mulai animasi jatuh; catat bola yang masuk.
         void OnPocket(Ball b, int pi)
         {
             b.dropT = 0f;
@@ -631,31 +496,40 @@ namespace Billiard2D
             if (state == GState.BallsMoving && !b.IsCue) pocketedThisShot.Add(b);
         }
 
-        // ------------------------------------------------------------ aturan
+        // ============================================================================
+        // [Bagian 7]  ATURAN 8 BALL POOL
+        // ============================================================================
+        // Menunggu semua bola berhenti, lalu menilai tembakan (EndShot).
         void CheckSettled()
         {
             shotTimer += Time.deltaTime;
             if (!anyMoving && dropping == 0)
             {
                 stillTime += Time.deltaTime;
-                if (stillTime > 0.45f) EndShot();
+                if (stillTime > 0.45f) EndShot();      // sudah diam cukup lama
             }
             else stillTime = 0f;
-            if (shotTimer > 60f)
+            if (shotTimer > 60f)                       // pengaman: paksa berhenti setelah 60 detik
             {
                 for (int i = 0; i < balls.Count; i++) { balls[i].vel = Vector2.zero; balls[i].sliding = false; }
                 anyMoving = false;
             }
         }
 
+        // PENILAIAN TEMBAKAN. Urutan pengecekan:
+        //   1. Cek FOUL  : bola putih masuk / tidak kena bola / bola pertama salah / tidak ada bola menyentuh bantalan
+        //   2. Cek BOLA 8: menang, kalah, atau susun ulang (jika masuk saat break)
+        //   3. Tentukan grup (solid/stripe) pada bola pertama yang masuk saat meja terbuka
+        //   4. Tentukan giliran: lanjut / pindah / lawan mendapat "bola di tangan"
         void EndShot()
         {
             int me = current, opp = 1 - me;
             string who = me == 0 ? "Kamu" : "Komputer";
             bool wasBreak = breakShot;
-            bool scratch = cue.pocketed;
-            Ball eight = pocketedThisShot.Find(b => b.IsEight);
+            bool scratch = cue.pocketed;                                   // bola putih masuk kantong
+            Ball eight = pocketedThisShot.Find(b => b.IsEight);            // bola 8 masuk pada tembakan ini?
 
+            // ---- 1. FOUL ----
             bool foul = false;
             string foulMsg = "";
             if (scratch) { foul = true; foulMsg = "Foul: bola putih masuk kantong"; }
@@ -663,9 +537,9 @@ namespace Billiard2D
             else
             {
                 bool legal;
-                if (group[me] < 0) legal = !firstHit.IsEight;
-                else if (ownRemainingAtStart == 0) legal = firstHit.IsEight;
-                else legal = IsOwn(me, firstHit);
+                if (group[me] < 0) legal = !firstHit.IsEight;              // meja terbuka: tidak boleh bola 8 dulu
+                else if (ownRemainingAtStart == 0) legal = firstHit.IsEight; // fase akhir: harus bola 8
+                else legal = IsOwn(me, firstHit);                           // normal: harus bola grup sendiri
                 if (!legal) { foul = true; foulMsg = "Foul: bola pertama yang dikenai salah"; }
             }
             if (!foul && pocketedThisShot.Count == 0 && !railAfterContact)
@@ -674,9 +548,10 @@ namespace Billiard2D
                 foulMsg = "Foul: tidak ada bola menyentuh bantalan setelah tumbukan";
             }
 
+            // ---- 2. BOLA 8 ----
             if (eight != null)
             {
-                if (wasBreak)
+                if (wasBreak)    // masuk saat break: susun ulang, yang break tetap sama
                 {
                     Toast("Bola 8 masuk saat break - susun ulang!", 3f, false);
                     RackBalls();
@@ -685,6 +560,7 @@ namespace Billiard2D
                     BeginTurn();
                     return;
                 }
+                // menang hanya jika: tanpa foul + semua bola grup sudah habis + masuk ke kantong yang dipanggil
                 bool legalEight = !foul && group[me] >= 0 && ownRemainingAtStart == 0 && eight.pocketIndex == calledPocket;
                 if (legalEight) { EndGame(me, who + " memasukkan bola 8 dengan benar!"); return; }
                 string why;
@@ -696,16 +572,17 @@ namespace Billiard2D
                 return;
             }
 
-            bool keep = false;
+            // ---- 3 & 4. GRUP + GILIRAN ----
+            bool keep = false;      // true = pemain jalan lagi
             if (!foul)
             {
-                if (group[me] < 0)
+                if (group[me] < 0)    // meja masih terbuka
                 {
-                    if (wasBreak) keep = pocketedThisShot.Count > 0;
+                    if (wasBreak) keep = pocketedThisShot.Count > 0;       // break: ada bola masuk -> jalan lagi, grup belum ditentukan
                     else
                     {
                         Ball first = pocketedThisShot.Find(b => !b.IsEight);
-                        if (first != null)
+                        if (first != null)                                  // bola pertama yang masuk menentukan grup
                         {
                             group[me] = first.IsSolid ? 0 : 1;
                             group[opp] = 1 - group[me];
@@ -714,31 +591,33 @@ namespace Billiard2D
                         }
                     }
                 }
-                else keep = pocketedThisShot.Exists(b => IsOwn(me, b));
+                else keep = pocketedThisShot.Exists(b => IsOwn(me, b));    // jalan lagi jika memasukkan bola grup sendiri
             }
             breakShot = false;
 
             if (foul)
             {
-                current = opp;
-                ballInHand = true;
+                current = opp;                  // giliran pindah
+                ballInHand = true;              // lawan mendapat bola di tangan
                 kitchenOnly = wasBreak;
                 Toast(foulMsg + " - " + (opp == 0 ? "kamu" : "komputer") + " mendapat bola di tangan", 3.5f, true);
             }
-            else if (!keep) current = opp;
+            else if (!keep) current = opp;      // tidak ada bola masuk -> giliran pindah
             BeginTurn();
         }
 
+        // Menampilkan layar menang/kalah.
         void EndGame(int w, string reason)
         {
             winner = w;
             endReason = reason;
             state = GState.GameOver;
             HideAimVisuals();
-            cueSr.enabled = false;
-            cueShadowSr.enabled = false;
+            cueRoot.gameObject.SetActive(false);
+            cueShadowRoot.gameObject.SetActive(false);
         }
 
+        // Pesan singkat di tengah atas layar.
         void Toast(string msg, float dur, bool warn)
         {
             toast = msg;
@@ -753,12 +632,16 @@ namespace Billiard2D
             Time.timeScale = paused ? 0f : 1f;
         }
 
+        // Dipanggil tombol "Kembali ke Menu Game" (jika game ini digabung dengan game lain).
         public static void RequestExit()
         {
             if (ExitRequested != null) ExitRequested();
         }
 
-        // ------------------------------------------------------------ update & input
+        // ============================================================================
+        // [Bagian 8]  UPDATE & INPUT PEMAIN
+        // ============================================================================
+        // Posisi mouse dalam koordinat dunia.
         Vector2 MouseWorld()
         {
             Vector3 m = Input.mousePosition;
@@ -766,6 +649,7 @@ namespace Billiard2D
             return new Vector2(w.x, w.y);
         }
 
+        // Menyesuaikan zoom kamera agar seluruh meja selalu terlihat di rasio layar apa pun.
         void FitCamera()
         {
             float needH = Cfg.W + 2f * (Cfg.Cush + Cfg.Rail) + 1.1f;
@@ -773,11 +657,10 @@ namespace Billiard2D
             cam.orthographicSize = Mathf.Max(needH * 0.5f, needW * 0.5f / cam.aspect);
         }
 
+        // Dipanggil tiap frame. Hanya memilih apa yang dikerjakan sesuai status game.
         void Update()
         {
-            if (!built || cam == null) return;
             FitCamera();
-            if (!Application.isPlaying) return;
             if (toastTime > 0f) toastTime -= Time.unscaledDeltaTime;
             if (Input.GetKeyDown(KeyCode.Escape)) TogglePause();
 
@@ -785,23 +668,24 @@ namespace Billiard2D
             {
                 switch (state)
                 {
-                    case GState.Menu: UpdateDemo(); break;
-                    case GState.PlacingCue: HandlePlacing(); break;
-                    case GState.Aiming: HandleAiming(); break;
-                    case GState.BallsMoving: RunPhysics(); CheckSettled(); break;
+                    case GState.Menu: UpdateDemo(); break;                        // demo break di belakang menu
+                    case GState.PlacingCue: HandlePlacing(); break;               // menaruh bola putih
+                    case GState.Aiming: HandleAiming(); break;                    // membidik & menarik tongkat
+                    case GState.BallsMoving: RunPhysics(); CheckSettled(); break; // fisika berjalan
                 }
             }
             prevMouse = Input.mousePosition;
         }
 
+        // Dipanggil setelah semua Update selesai: gambar diperbarui sesuai data terbaru.
         void LateUpdate()
         {
-            if (!built || !Application.isPlaying) return;
             SyncVisuals();
             UpdateCueVisual();
             UpdateAimVisuals();
         }
 
+        // Menjalankan fisika dengan langkah tetap 1/600 detik, berapa pun frame rate-nya.
         void RunPhysics()
         {
             acc += Mathf.Min(Time.deltaTime, 0.05f);
@@ -815,6 +699,7 @@ namespace Billiard2D
             if (guard >= 60) acc = 0f;
         }
 
+        // Demo di menu: tiap beberapa detik bola putih memecah segitiga, lalu disusun ulang.
         void UpdateDemo()
         {
             demoT += Time.deltaTime;
@@ -840,13 +725,14 @@ namespace Billiard2D
             }
         }
 
+        // Menaruh bola putih: bola mengikuti mouse, klik untuk menaruh (hanya jika tidak menimpa bola lain).
         void HandlePlacing()
         {
             Vector3 mp = Input.mousePosition;
             bool ui = OverUI(mp);
             Vector2 pos = cue.pos;
             if (!ui) pos = MouseWorld();
-            float xMax = kitchenOnly ? Cfg.HeadX : Cfg.L * 0.5f - Cfg.R - 0.02f;
+            float xMax = kitchenOnly ? Cfg.HeadX : Cfg.L * 0.5f - Cfg.R - 0.02f;     // area break: hanya di kiri head string
             pos.x = Mathf.Clamp(pos.x, -Cfg.L * 0.5f + Cfg.R + 0.02f, xMax);
             pos.y = Mathf.Clamp(pos.y, -Cfg.W * 0.5f + Cfg.R + 0.02f, Cfg.W * 0.5f - Cfg.R - 0.02f);
             cue.pos = pos;
@@ -865,6 +751,7 @@ namespace Billiard2D
             }
         }
 
+        // MEMBIDIK: mouse menentukan arah; tahan klik kiri lalu tarik ke belakang untuk kekuatan; lepas untuk menembak.
         void HandleAiming()
         {
             Vector3 mp = Input.mousePosition;
@@ -873,11 +760,13 @@ namespace Billiard2D
 
             if (!pulling)
             {
+                // arah bidik mengikuti kursor (hanya jika mouse bergerak)
                 if (!ui && (mp - prevMouse).sqrMagnitude > 0.25f)
                 {
                     Vector2 d = mw - cue.pos;
                     if (d.sqrMagnitude > 0.01f) aimAngle = Cfg.AngleOf(d);
                 }
+                // keyboard: A/D bidik halus, W/S kekuatan, Space tembak
                 bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                 float rs = shift ? 4f : 36f;
                 if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) aimAngle += rs * Time.deltaTime;
@@ -886,6 +775,7 @@ namespace Billiard2D
                 if (Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.W)) power = Mathf.Clamp01(power + ps * Time.deltaTime);
                 if (Input.GetKey(KeyCode.DownArrow) || Input.GetKey(KeyCode.S)) power = Mathf.Clamp01(power - ps * Time.deltaTime);
                 if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return)) TryShoot();
+                // klik kiri: memilih kantong (fase bola 8) atau mulai menarik tongkat
                 if (Input.GetMouseButtonDown(0) && !ui)
                 {
                     if (EightPhase(0) && calledPocket < 0 && TryPickPocket(mw)) { }
@@ -893,16 +783,17 @@ namespace Billiard2D
                     {
                         pulling = true;
                         pullStart = mw;
-                        pullDir = Cfg.Dir(aimAngle);
+                        pullDir = Cfg.Dir(aimAngle);     // arah dikunci selama menarik
                         power = 0f;
                     }
                 }
             }
             else
             {
+                // kekuatan = seberapa jauh mouse digeser menjauhi arah bidik
                 float dist = Vector2.Dot(mw - pullStart, -pullDir);
                 power = Mathf.Clamp01(dist / 1.6f);
-                if (Input.GetMouseButtonDown(1)) { pulling = false; power = 0.3f; }
+                if (Input.GetMouseButtonDown(1)) { pulling = false; power = 0.3f; }   // klik kanan = batal
                 else if (Input.GetMouseButtonUp(0))
                 {
                     pulling = false;
@@ -910,10 +801,12 @@ namespace Billiard2D
                     else power = 0.3f;
                 }
             }
+            // posisi tongkat menyusul kekuatan dengan halus
             float target = 0.08f + power * 1.0f;
             cuePull = Mathf.Lerp(cuePull, target, 1f - Mathf.Exp(-18f * Time.deltaTime));
         }
 
+        // Memilih kantong (untuk bola 8) dengan mengklik dekat kantong.
         bool TryPickPocket(Vector2 mw)
         {
             float best = 0.9f;
@@ -929,7 +822,10 @@ namespace Billiard2D
             return true;
         }
 
-        // ------------------------------------------------------------ visual
+        // ============================================================================
+        // [Bagian 9]  TAMPILAN (menyalin data ke objek di scene)
+        // ============================================================================
+        // Memindahkan objek bola ke posisi data, memutar angka (kirim sumbu ke shader), animasi jatuh ke kantong.
         void SyncVisuals()
         {
             bool running = (state == GState.BallsMoving) || (state == GState.Menu && demoRunning);
@@ -938,7 +834,7 @@ namespace Billiard2D
                 Ball b = balls[i];
                 if (b.pocketed)
                 {
-                    if (b.dropT >= 0f)
+                    if (b.dropT >= 0f)      // animasi: bola mengecil & bergerak ke tengah kantong
                     {
                         b.dropT += Time.deltaTime;
                         float k = Mathf.Clamp01(b.dropT / 0.3f);
@@ -948,7 +844,7 @@ namespace Billiard2D
                         b.shadowSr.color = new Color(0f, 0f, 0f, 0.42f * (1f - k));
                         b.shadowTr.position = new Vector3(pp.x + 0.045f, pp.y - 0.06f, 0f);
                         PushAxes(b);
-                        if (k >= 1f)
+                        if (k >= 1f)        // selesai: sembunyikan bola
                         {
                             b.root.SetActive(false);
                             b.shadowTr.gameObject.SetActive(false);
@@ -959,6 +855,7 @@ namespace Billiard2D
                     }
                     continue;
                 }
+                // Posisi diperhalus: ditambah kecepatan x sisa waktu fisika (interpolasi) agar mulus di semua refresh rate
                 Vector2 p = b.pos;
                 if (running && b.Moving) p += b.vel * acc;
                 b.tr.position = new Vector3(p.x, p.y, 0f);
@@ -967,6 +864,7 @@ namespace Billiard2D
             }
         }
 
+        // Mengirim orientasi bola ke shader (angka & strip ikut berputar).
         static void PushAxes(Ball b)
         {
             if (b.mat == null) return;
@@ -975,23 +873,43 @@ namespace Billiard2D
             b.mat.SetVector("_AxZ", new Vector4(b.ez.x, b.ez.y, b.ez.z, 0f));
         }
 
+        // Tongkat: muncul hanya saat membidik/menembak; ujungnya menempel di belakang bola putih.
         void UpdateCueVisual()
         {
             bool show = (state == GState.Aiming || state == GState.AIAiming || state == GState.Shooting) && !cue.pocketed;
-            cueSr.enabled = show;
-            cueShadowSr.enabled = show;
+            if (cueRoot.gameObject.activeSelf != show)
+            {
+                cueRoot.gameObject.SetActive(show);
+                cueShadowRoot.gameObject.SetActive(show);
+            }
             if (!show) return;
             Vector2 dir = Cfg.Dir(aimAngle);
             Vector2 tip = cue.pos - dir * (Cfg.R + 0.02f + Mathf.Max(cuePull, -0.02f));
-            float ang = Mathf.Atan2(-dir.y, -dir.x) * Mathf.Rad2Deg;
+            float ang = Mathf.Atan2(-dir.y, -dir.x) * Mathf.Rad2Deg;     // tongkat memanjang ke belakang arah bidik
             Quaternion rot = Quaternion.Euler(0f, 0f, ang);
-            cueSr.transform.SetPositionAndRotation(new Vector3(tip.x, tip.y, -1f), rot);
-            cueShadowSr.transform.SetPositionAndRotation(new Vector3(tip.x + 0.07f, tip.y - 0.09f, -0.5f), rot);
+            cueRoot.SetPositionAndRotation(new Vector3(tip.x, tip.y, -1f), rot);
+            cueShadowRoot.SetPositionAndRotation(new Vector3(tip.x + 0.07f, tip.y - 0.09f, -0.5f), rot);
+        }
+
+        static void SetLineColor(LineRenderer lr, Color c)
+        {
+            lr.startColor = c;
+            lr.endColor = c;
+        }
+
+        // Menggambar lingkaran dengan LineRenderer.
+        static void SetCircle(LineRenderer lr, Vector2 center, float radius)
+        {
+            int n = lr.positionCount;
+            for (int i = 0; i < n; i++)
+            {
+                float a = (i / (float)n) * Mathf.PI * 2f;
+                lr.SetPosition(i, new Vector3(center.x + Mathf.Cos(a) * radius, center.y + Mathf.Sin(a) * radius, 0f));
+            }
         }
 
         void HideAimVisuals()
         {
-            if (aimLine == null) return;
             aimLine.enabled = false;
             objLine.enabled = false;
             cueLine.enabled = false;
@@ -1001,8 +919,11 @@ namespace Billiard2D
             for (int i = 0; i < 6; i++) pocketRings[i].enabled = false;
         }
 
+        // GARIS BIDIK: dari bola putih ke "ghost ball" (tempat bola putih menyentuh bola/dinding pertama),
+        // lalu arah bola target (kuning) dan arah bola putih setelah tumbukan/pantulan (abu-abu).
         void UpdateAimVisuals()
         {
+            // lingkaran pilihan kantong saat fase bola 8
             bool human8 = state == GState.Aiming && EightPhase(0);
             float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 5f);
             for (int k = 0; k < 6; k++)
@@ -1012,6 +933,7 @@ namespace Billiard2D
                 SetCircle(pocketRings[k], phys.pocketPos[k], k < 4 ? 0.5f : 0.42f);
                 SetLineColor(pocketRings[k], k == calledPocket ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(0.4f, 0.95f, 1f, 0.35f + 0.3f * pulse));
             }
+            // kantong yang dipanggil komputer
             bool showCalledAI = state == GState.AIAiming && calledPocket >= 0;
             calledRing.enabled = showCalledAI;
             if (showCalledAI)
@@ -1022,6 +944,7 @@ namespace Billiard2D
 
             headLine.enabled = state == GState.PlacingCue && kitchenOnly;
 
+            // penanda saat menaruh bola putih (hijau = boleh, merah = menimpa bola)
             if (state == GState.PlacingCue)
             {
                 ghostRing.enabled = true;
@@ -1036,6 +959,7 @@ namespace Billiard2D
                 return;
             }
 
+            // tembakkan "sinar" dari bola putih (PoolPhysics.Sweep)
             Vector2 c = cue.pos;
             Vector2 dir = Cfg.Dir(aimAngle);
             float t; Ball hb; Vector2 nrm;
@@ -1056,7 +980,7 @@ namespace Billiard2D
             }
             objLine.enabled = false;
             cueLine.enabled = false;
-            if (got && hb != null)
+            if (got && hb != null)      // mengenai bola: tampilkan arah bola target & arah bola putih
             {
                 Vector2 n = (hb.pos - ghost).normalized;
                 objLine.enabled = true;
@@ -1075,7 +999,7 @@ namespace Billiard2D
                     cueLine.endColor = new Color(0.9f, 0.9f, 0.9f, 0.05f);
                 }
             }
-            else if (got)
+            else if (got)               // mengenai dinding: tampilkan arah pantulan
             {
                 Vector2 rd = Vector2.Reflect(dir, nrm);
                 cueLine.enabled = true;
