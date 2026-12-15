@@ -64,8 +64,14 @@ public class GameplayManager : MonoBehaviour
 
     [Header("PENGATURAN EXIT")]
 
-    [Tooltip("Waktu tunggu agar suara EXIT selesai sebelum Scene dimuat ulang.")]
+    [Tooltip("Waktu tunggu agar suara EXIT selesai sebelum Scene dimuat.")]
     public float exitSoundDuration = 0.5f;
+
+
+    [Header("PENGATURAN MAIN MENU")]
+
+    [Tooltip("Nama Scene Main Menu utama.")]
+    public string mainMenuSceneName = "MainMenu";
 
 
     // Mencegah proses Exit dan Restart berjalan bersamaan.
@@ -84,8 +90,7 @@ public class GameplayManager : MonoBehaviour
         StopPetunjukMusic();
         StopGameplayMusic();
 
-        // Memastikan tombol EXIT aktif.
-        // Aktivasi ini juga berlaku untuk tombol di dalam panel Win dan Lose.
+        // Memastikan seluruh tombol EXIT aktif.
         ActivateExitButtons();
 
         // Menampilkan halaman petunjuk.
@@ -122,7 +127,6 @@ public class GameplayManager : MonoBehaviour
 
 
     // Memastikan seluruh tombol EXIT dalam keadaan aktif.
-    // Parent panel tetap menentukan kapan tombol tersebut terlihat.
     private void ActivateExitButtons()
     {
         if (tombolExitToMainMenu != null)
@@ -263,8 +267,10 @@ public class GameplayManager : MonoBehaviour
     }
 
 
-    // Dipanggil oleh seluruh tombol EXIT.
+    // EXIT MENU LAMA
+
     // Mengembalikan pemain ke halaman petunjuk dalam kondisi awal.
+    // Fungsi ini tetap tersedia untuk tombol EXIT yang lama.
     public void ReturnToMainMenu()
     {
         if (isProcessingTransition)
@@ -274,7 +280,7 @@ public class GameplayManager : MonoBehaviour
     }
 
 
-    // Menjalankan proses EXIT dan memuat ulang Scene.
+    // Menjalankan proses EXIT dan memuat ulang Scene aktif.
     private IEnumerator ReturnToMainMenuRoutine()
     {
         isProcessingTransition = true;
@@ -285,17 +291,14 @@ public class GameplayManager : MonoBehaviour
         // Menghentikan status gameplay.
         SetGameplayStarted(false);
 
-        // Menghentikan BGM gameplay saja.
+        // Menghentikan BGM gameplay.
         StopGameplayMusic();
 
-        // Memainkan suara EXIT sebelum Scene dimuat ulang.
+        // Memainkan suara EXIT.
         if (AudioManager.Instance != null)
-        {
             AudioManager.Instance.PlayExitSound();
-        }
 
         // Membekukan waktu permainan.
-        // WaitForSecondsRealtime tetap berjalan meskipun Time.timeScale = 0.
         Time.timeScale = 0f;
 
         // Memberi waktu agar suara EXIT terdengar.
@@ -303,11 +306,60 @@ public class GameplayManager : MonoBehaviour
 
         Debug.Log("KEMBALI KE HALAMAN PETUNJUK.");
 
-        // Memuat ulang Scene untuk mereset skor, nyawa, posisi,
-        // objek ikan, dan kondisi permainan lainnya.
+        // Memuat ulang Scene aktif.
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
+
+    // EXIT MENU UTAMA
+
+    // Dipanggil oleh tombol BTN_ExitToMainMenu.
+    // Mengarahkan pemain langsung ke Scene MainMenu.
+    public void GoToMainMenu()
+    {
+        if (isProcessingTransition)
+            return;
+
+        StartCoroutine(GoToMainMenuRoutine());
+    }
+
+
+    // Menjalankan proses perpindahan menuju Main Menu.
+    private IEnumerator GoToMainMenuRoutine()
+    {
+        isProcessingTransition = true;
+
+        // Memastikan Scene berikutnya tidak langsung memulai gameplay.
+        StartDirectlyAfterReload = false;
+
+        // Menghentikan status gameplay.
+        SetGameplayStarted(false);
+
+        // Menghentikan musik gameplay dan musik petunjuk.
+        StopGameplayMusic();
+        StopPetunjukMusic();
+
+        // Memainkan suara EXIT.
+        if (AudioManager.Instance != null)
+            AudioManager.Instance.PlayExitSound();
+
+        // Membekukan gameplay.
+        Time.timeScale = 0f;
+
+        // Menunggu agar suara EXIT selesai.
+        yield return new WaitForSecondsRealtime(exitSoundDuration);
+
+        Debug.Log("BERPINDAH KE MAIN MENU UTAMA.");
+
+        // Memastikan waktu kembali normal sebelum membuka Main Menu.
+        Time.timeScale = 1f;
+
+        // Memuat Scene MainMenu.
+        SceneManager.LoadScene(mainMenuSceneName);
+    }
+
+
+    // RESTART GAME
 
     // Dipanggil oleh tombol RESTART pada panel Win dan Lose.
     // Memulai ulang permainan dari kondisi awal tanpa kembali ke petunjuk.

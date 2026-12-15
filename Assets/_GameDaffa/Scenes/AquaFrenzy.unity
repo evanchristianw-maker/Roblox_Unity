@@ -639,6 +639,7 @@ MonoBehaviour:
   petunjukBGM: {fileID: 772068801}
   gameplayBGM: {fileID: 261737811}
   exitSoundDuration: 0.5
+  mainMenuSceneName: MainMenu
 --- !u!114 &214367615
 MonoBehaviour:
   m_ObjectHideFlags: 0
