@@ -1,3 +1,4 @@
+
 using System.Collections;
 using UnityEngine;
 
@@ -16,29 +17,36 @@ public class PlayerShield : MonoBehaviour
     private Coroutine shieldCoroutine;
     private GameObject activeShieldEffect;
 
+    // Aktivasi Magic Shield menggunakan durasi dari Inspector.
     public void ActivateShield()
+    {
+        ActivateProtection(shieldDuration, true);
+    }
+
+    // Aktivasi perlindungan dengan durasi tertentu.
+    // Parameter playSound menentukan apakah suara Magic Shield diputar.
+    public void ActivateProtection(float duration, bool playSound = false)
     {
         if (shieldCoroutine != null)
         {
             StopCoroutine(shieldCoroutine);
+            shieldCoroutine = null;
         }
 
-        shieldCoroutine = StartCoroutine(ShieldRoutine());
+        shieldCoroutine = StartCoroutine(ShieldRoutine(duration, playSound));
     }
 
-    private IEnumerator ShieldRoutine()
+    private IEnumerator ShieldRoutine(float duration, bool playSound)
     {
         IsProtected = true;
 
         Debug.Log("MAGIC SHIELD AKTIF! PLAYER TERLINDUNGI.");
 
-        // Putar suara ketika Magic Shield diaktifkan.
-        if (AudioManager.Instance != null)
+        if (playSound && AudioManager.Instance != null)
         {
             AudioManager.Instance.PlayMagicShieldSound();
         }
 
-        // Tampilkan efek visual perlindungan.
         if (shieldEffectPrefab != null)
         {
             if (activeShieldEffect != null)
@@ -58,11 +66,10 @@ public class PlayerShield : MonoBehaviour
                 Vector3.one * shieldEffectScale;
         }
 
-        yield return new WaitForSeconds(shieldDuration);
+        yield return new WaitForSeconds(duration);
 
         IsProtected = false;
 
-        // Hilangkan efek visual setelah perlindungan berakhir.
         if (activeShieldEffect != null)
         {
             Destroy(activeShieldEffect);

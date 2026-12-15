@@ -1,35 +1,52 @@
+
 using System.Collections;
 using UnityEngine;
 
 public class PredatorFishAI : MonoBehaviour
 {
     [Header("Target Player")]
+    [Tooltip("Objek Player yang menjadi target Predator.")]
     public Transform player;
 
     [Header("Movement Settings")]
+    [Tooltip("Kecepatan Predator mengejar Player.")]
     public float moveSpeed = 0.8f;
+
+    [Tooltip("Jarak Predator mulai mengejar Player.")]
     public float detectionDistance = 20f;
 
     [Header("Eating Effect")]
+    [Tooltip("Prefab efek ketika Player dimakan Predator.")]
     public GameObject eatEffectPrefab;
+
+    [Tooltip("Durasi tampilan efek makan.")]
     public float effectDuration = 0.2f;
 
     [Header("Respawn Settings")]
+    [Tooltip("Waktu tunggu sebelum Player muncul kembali.")]
     public float respawnDelay = 1.5f;
 
+    [Tooltip("Durasi perlindungan Player setelah respawn.")]
+    public float respawnProtectionDuration = 3f;
+
+    // Status apakah Player sedang ditangkap.
     private bool playerCaught = false;
 
+    // Komponen yang dibutuhkan.
     private SpriteRenderer spriteRenderer;
     private LifeManager lifeManager;
     private FishEating fishEating;
+    private PlayerMovement playerMovement;
+    private PlayerShield playerShield;
 
+    // Menyimpan posisi awal Player.
     private Vector3 playerStartPosition;
 
     private void Start()
     {
         spriteRenderer = GetComponent<SpriteRenderer>();
 
-        // Cari Player berdasarkan Tag.
+        // Mencari Player jika belum dihubungkan melalui Inspector.
         if (player == null)
         {
             GameObject playerObject =
@@ -41,36 +58,45 @@ public class PredatorFishAI : MonoBehaviour
             }
         }
 
-        // Simpan posisi awal Player.
+        // Mengambil komponen Player.
         if (player != null)
         {
             playerStartPosition = player.position;
+
+            playerMovement = player.GetComponent<PlayerMovement>();
             fishEating = player.GetComponent<FishEating>();
+            playerShield = player.GetComponent<PlayerShield>();
         }
         else
         {
             Debug.LogError("Player tidak ditemukan!");
         }
 
-        // Cari LifeManager.
+        // Mencari LifeManager.
         lifeManager = FindObjectOfType<LifeManager>(true);
     }
 
     private void Update()
     {
-        // Hentikan pergerakan ketika permainan selesai.
-        if (Time.timeScale == 0f)
+        // Predator tidak bergerak sebelum gameplay dimulai.
+        if (!GameplayManager.IsGameplayStarted ||
+            Time.timeScale == 0f)
+        {
             return;
+        }
 
         if (player == null || playerCaught)
+        {
             return;
+        }
 
+        // Menghitung jarak Predator dengan Player.
         float distance = Vector2.Distance(
             transform.position,
             player.position
         );
 
-        // Kejar Player jika berada dalam jarak deteksi.
+        // Mengejar Player jika berada dalam jarak deteksi.
         if (distance <= detectionDistance)
         {
             Vector2 direction =
@@ -79,7 +105,7 @@ public class PredatorFishAI : MonoBehaviour
             transform.position +=
                 (Vector3)(direction * moveSpeed * Time.deltaTime);
 
-            // Atur arah sprite Predator.
+            // Mengatur arah sprite Predator.
             if (spriteRenderer != null && direction.x != 0)
             {
                 spriteRenderer.flipX = direction.x < 0;
@@ -97,26 +123,40 @@ public class PredatorFishAI : MonoBehaviour
         TryCatchPlayer(other);
     }
 
+    // Memeriksa apakah objek yang disentuh merupakan Player.
     private void TryCatchPlayer(Collider2D other)
     {
-        if (Time.timeScale == 0f || playerCaught)
+        if (!GameplayManager.IsGameplayStarted ||
+            Time.timeScale == 0f ||
+            playerCaught)
+        {
             return;
+        }
 
-        // Pastikan yang tersentuh adalah Player.
+        // Memeriksa Tag Player pada objek atau induknya.
         if (!other.CompareTag("Player") &&
             !other.transform.root.CompareTag("Player"))
+        {
             return;
+        }
 
-        // Gunakan Player utama yang sudah ditentukan.
         if (player == null)
+        {
             return;
+        }
 
         GameObject playerObject = player.gameObject;
 
-        // Periksa Magic Shield.
+        // Mengambil komponen Shield dari Player.
         PlayerShield shield =
-            other.GetComponentInParent<PlayerShield>();
+            playerObject.GetComponent<PlayerShield>();
 
+        if (shield == null)
+        {
+            shield = other.GetComponentInParent<PlayerShield>();
+        }
+
+        // Predator tidak dapat menangkap Player yang terlindungi.
         if (shield != null && shield.IsProtected)
         {
             return;
@@ -125,48 +165,74 @@ public class PredatorFishAI : MonoBehaviour
         CatchPlayer(playerObject);
     }
 
+    // Menjalankan proses ketika Player tertangkap Predator.
     private void CatchPlayer(GameObject playerObject)
     {
-        if (playerCaught || Time.timeScale == 0f)
+        if (playerCaught ||
+            !GameplayManager.IsGameplayStarted ||
+            Time.timeScale == 0f)
+        {
             return;
+        }
 
         playerCaught = true;
 
         Debug.Log("PLAYER DIMAKAN PREDATOR!");
 
-        // Putar suara ketika Player tertangkap Predator.
+        // Mengambil ulang komponen jika belum tersedia.
+        if (playerMovement == null)
+        {
+            playerMovement =
+                playerObject.GetComponent<PlayerMovement>();
+        }
+
+        if (fishEating == null)
+        {
+            fishEating =
+                playerObject.GetComponent<FishEating>();
+        }
+
+        if (playerShield == null)
+        {
+            playerShield =
+                playerObject.GetComponent<PlayerShield>();
+        }
+
+        // Membersihkan efek racun sebelum Player dinonaktifkan.
+        if (playerMovement != null)
+        {
+            playerMovement.ClearSlowEffect();
+        }
+
+        // Memainkan suara ketika Player tertangkap.
         if (AudioManager.Instance != null)
         {
             AudioManager.Instance.PlayPlayerCaughtSound();
         }
 
-        // Simpan posisi Player saat terkena Predator.
-        Vector3 caughtPosition = playerObject.transform.position;
-
-        // Tampilkan efek makan.
+        // Menampilkan efek makan di posisi Player.
         if (eatEffectPrefab != null)
         {
             GameObject effect = Instantiate(
                 eatEffectPrefab,
-                caughtPosition,
+                playerObject.transform.position,
                 Quaternion.identity
             );
 
             Destroy(effect, effectDuration);
         }
 
-        // Cari LifeManager jika belum ditemukan.
+        // Mencari LifeManager jika belum tersedia.
         if (lifeManager == null)
         {
             lifeManager = FindObjectOfType<LifeManager>(true);
         }
 
-        // Kurangi nyawa Player.
+        // Mengurangi nyawa Player.
         if (lifeManager != null)
         {
             lifeManager.TakeDamage();
 
-            // Putar suara ketika Player kehilangan nyawa.
             if (AudioManager.Instance != null)
             {
                 AudioManager.Instance.PlayLoseLifeSound();
@@ -179,32 +245,26 @@ public class PredatorFishAI : MonoBehaviour
             Debug.LogError("LifeManager tidak ditemukan!");
         }
 
-        // Jika nyawa habis, Player tetap hilang.
+        // Jika nyawa habis, Player tidak di-respawn.
         if (Time.timeScale == 0f)
         {
             playerObject.SetActive(false);
+            playerCaught = false;
 
             Debug.Log("GAME OVER! PLAYER TETAP HILANG.");
-
             return;
         }
 
-        // Reset skor dan kembalikan ikan yang sudah dimakan.
-        if (fishEating == null)
-        {
-            fishEating =
-                playerObject.GetComponent<FishEating>();
-        }
-
+        // Mengatur ulang skor dan ikan yang sudah dimakan.
         if (fishEating != null)
         {
             fishEating.ResetAfterCaught();
         }
 
-        // Kembalikan Player ke posisi awal.
+        // Mengembalikan Player ke posisi awal.
         playerObject.transform.position = playerStartPosition;
 
-        // Hentikan kecepatan Player.
+        // Menghentikan kecepatan Rigidbody Player.
         Rigidbody2D playerRb =
             playerObject.GetComponent<Rigidbody2D>();
 
@@ -214,27 +274,53 @@ public class PredatorFishAI : MonoBehaviour
             playerRb.angularVelocity = 0f;
         }
 
-        // Hilangkan Player dari layar.
+        // Menonaktifkan Player sementara.
         playerObject.SetActive(false);
 
-        // Munculkan kembali Player setelah jeda.
+        // Menjalankan proses respawn.
         StartCoroutine(RespawnPlayer(playerObject));
     }
 
+    // Memunculkan kembali Player setelah waktu tunggu.
     private IEnumerator RespawnPlayer(GameObject playerObject)
     {
         yield return new WaitForSeconds(respawnDelay);
 
-        // Jangan munculkan Player jika permainan sudah selesai.
-        if (Time.timeScale == 0f)
+        // Jangan respawn jika gameplay sudah berhenti.
+        if (!GameplayManager.IsGameplayStarted ||
+            Time.timeScale == 0f)
+        {
+            playerCaught = false;
             yield break;
+        }
 
-        // Aktifkan kembali Player.
+        // Memastikan efek racun sudah dibersihkan.
+        if (playerMovement != null)
+        {
+            playerMovement.ClearSlowEffect();
+        }
+
+        // Mengatur ulang posisi Player.
+        playerObject.transform.position = playerStartPosition;
+
+        // Mengaktifkan kembali Player.
         playerObject.SetActive(true);
+
+        Debug.Log("PLAYER MUNCUL KEMBALI!");
+
+        // Memberikan perlindungan setelah respawn.
+        if (playerShield != null)
+        {
+            playerShield.ActivateProtection(
+                respawnProtectionDuration
+            );
+        }
 
         playerCaught = false;
 
-        Debug.Log("PLAYER MUNCUL KEMBALI!");
-        Debug.Log("PREDATOR MELANJUTKAN PENGEJARAN!");
+        Debug.Log(
+            "PLAYER MENDAPAT PERLINDUNGAN SELAMA " +
+            respawnProtectionDuration + " DETIK!"
+        );
     }
 }
