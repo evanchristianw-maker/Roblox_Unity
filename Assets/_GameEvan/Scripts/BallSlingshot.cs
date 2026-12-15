@@ -1,70 +1,136 @@
+using System;
 using UnityEngine;
 
 [RequireComponent(typeof(Rigidbody2D))]
 public class BallSlingshot : MonoBehaviour
 {
+    private enum ShotState
+    {
+        Ready,
+        InAir,
+        Scored,
+        MissedFloor
+    }
+
     [Header("Pengaturan Lemparan")]
     public float launchPower = 14f;
     public float maxDragDistance = 3.5f;
     public float minDragDistance = 0.4f;
-    public float resetDelay = 5f;        // Pengaman jika meleset dan tersangkut di atas
-    public float goalResetDelay = 1.8f;  // Hitungan mundur dimulai setelah bola masuk ring
-    public float outOfBoundsY = -5.5f;   // Batas bawah layar agar langsung reset jika meleset jatuh
+    public float aimSmoothSpeed = 32f;     // Menghilangkan getaran mouse tanpa terasa delay
+
+    [Header("Aturan Reset State Machine")]
+    public float goalResetDelay = 0.4f;    // Jeda 0,4 detik setelah masuk ring
+    public float floorResetDelay = 0.7f;   // Jeda 0,7 detik setelah menyentuh lantai
+    public float maxAirDuration = 7.0f;    // Pengaman maksimal 7 detik di udara
+    public float idleThresholdTime = 1.0f; // Langsung reset jika hampir diam selama 1 detik
+    public float idleSpeedLimit = 0.25f;
+
+    [Header("Batas Layar (Local Position)")]
+    public float outOfBoundsLeftX = -17.5f;
+    public float outOfBoundsRightX = 17.5f;
+    public float outOfBoundsBottomY = -5.5f;
+    public float floorMaxY = -2.2f;        // Batas ketinggian area lantai agar benturan ring tidak dianggap lantai
 
     [Header("Garis Prediksi (Dots)")]
-    public int dotCount = 22;
-    public float dotSpacingTime = 0.06f;
-    public float dotSize = 0.8f;
-    public Color dotColor = new Color(1f, 0.88f, 0.1f, 1f); // Kuning cerah solid 100%
+    public int dotCount = 32;              // Lebih rapat agar lengkungan terlihat menyambung halus
+    public float dotSpacingTime = 0.038f;
+    public float dotSize = 0.65f;
+    public Color dotColor = new Color(1f, 0.88f, 0.1f, 1f);
+
+    public Action onBallMissed;
+    [HideInInspector] public bool canShoot = true;
 
     private Rigidbody2D rb;
     private Camera mainCam;
     private Vector3 startLocalPos;
     private Vector3 dragStartWorld;
+    private Vector2 currentPullVector;
+    private Vector2 smoothPullVector;
     private bool isDragging = false;
-    private bool isLaunched = false;
-    private bool isResetScheduled = false;
+    private ShotState currentState = ShotState.Ready;
+    private float airElapsedTime = 0f;
+    private float idleTimer = 0f;
+    private float lastBallScoreTime = -2f;
     private Transform[] dots;
+    private SpriteRenderer[] dotRenderers;
+
+    public bool IsBallInAir => currentState != ShotState.Ready;
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
         mainCam = Camera.main;
+
+        // Wajib Interpolate agar gerak bola saat melayang mulus di layar 144Hz
+        rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+        rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+
         startLocalPos = transform.localPosition;
         CreateTrajectoryDots();
     }
 
     private void Start()
     {
-        ResetBall();
+        ResetBall(false);
     }
 
     private void Update()
     {
-        // Tekan R untuk mengulang posisi bola secara manual kapan saja
-        if (Input.GetKeyDown(KeyCode.R))
+        // Tekan R saat bola di udara dianggap meleset agar tidak curang menjaga streak
+        if (Input.GetKeyDown(KeyCode.R) && canShoot)
         {
-            CancelInvoke(nameof(ResetBall));
-            ResetBall();
+            bool countedMiss = (currentState == ShotState.InAir || currentState == ShotState.MissedFloor);
+            ResetBall(countedMiss);
+            return;
         }
 
-        // Pengaman: jika bola dilempar lalu meleset jatuh melewati batas bawah layar
-        if (isLaunched && !isResetScheduled && transform.localPosition.y < outOfBoundsY)
+        // Hanya pantau kondisi keluar layar, diam, atau timeout saat masih InAir
+        if (currentState == ShotState.InAir)
         {
-            isResetScheduled = true;
-            CancelInvoke(nameof(ResetBall));
-            Invoke(nameof(ResetBall), 0.6f);
+            airElapsedTime += Time.deltaTime;
+
+            // 1. Keluar batas kiri, kanan, atau bawah layar -> langsung reset (batas atas bebas)
+            Vector3 lp = transform.localPosition;
+            if (lp.x < outOfBoundsLeftX || lp.x > outOfBoundsRightX || lp.y < outOfBoundsBottomY)
+            {
+                ResetBall(true);
+                return;
+            }
+
+            // 2. Bola hampir diam selama 1 detik (setelah jeda awal 0.4 detik dari pelepasan) -> langsung reset
+            if (airElapsedTime > 0.4f && rb.velocity.magnitude <= idleSpeedLimit)
+            {
+                idleTimer += Time.deltaTime;
+                if (idleTimer >= idleThresholdTime)
+                {
+                    ResetBall(true);
+                    return;
+                }
+            }
+            else
+            {
+                idleTimer = 0f;
+            }
+
+            // 3. Terlalu lama di udara / nyangkut -> langsung reset
+            if (airElapsedTime >= maxAirDuration)
+            {
+                ResetBall(true);
+                return;
+            }
         }
 
-        if (isLaunched) return;
+        if (currentState != ShotState.Ready || !canShoot) return;
 
         if (Input.GetMouseButtonDown(0))
         {
             Vector3 mouseWorld = GetMouseWorldPos();
-            if (Vector2.Distance(mouseWorld, transform.position) <= 1.2f)
+            if (Vector2.Distance(mouseWorld, transform.position) <= 1.4f)
             {
                 isDragging = true;
                 dragStartWorld = transform.position;
+                currentPullVector = Vector2.zero;
+                smoothPullVector = Vector2.zero;
                 SetDotsActive(true);
             }
         }
@@ -72,16 +138,20 @@ public class BallSlingshot : MonoBehaviour
         if (isDragging && Input.GetMouseButton(0))
         {
             Vector3 mouseWorld = GetMouseWorldPos();
-            Vector2 pullVector = (Vector2)(dragStartWorld - mouseWorld);
+            Vector2 rawPull = (Vector2)(dragStartWorld - mouseWorld);
 
-            if (pullVector.magnitude > maxDragDistance)
-                pullVector = pullVector.normalized * maxDragDistance;
+            if (rawPull.magnitude > maxDragDistance)
+                rawPull = rawPull.normalized * maxDragDistance;
 
-            // Geser visual bola sedikit mengikuti tarikan
-            transform.position = dragStartWorld - (Vector3)(pullVector * 0.25f);
+            currentPullVector = rawPull;
+            smoothPullVector = Vector2.Lerp(smoothPullVector, currentPullVector, 1f - Mathf.Exp(-aimSmoothSpeed * Time.deltaTime));
 
-            Vector2 launchVelocity = pullVector * launchPower;
-            UpdateTrajectoryDots(transform.position, launchVelocity);
+            transform.position = dragStartWorld - (Vector3)(smoothPullVector * 0.25f);
+
+            // Prediksi dihitung dari titik rilis aktual agar 100% akurat dengan lintasan bola
+            Vector2 releaseOrigin = (Vector2)dragStartWorld - (smoothPullVector * 0.25f);
+            Vector2 launchVelocity = smoothPullVector * launchPower;
+            UpdateTrajectoryDots(releaseOrigin, launchVelocity);
         }
 
         if (isDragging && Input.GetMouseButtonUp(0))
@@ -89,55 +159,136 @@ public class BallSlingshot : MonoBehaviour
             isDragging = false;
             SetDotsActive(false);
 
-            Vector3 mouseWorld = GetMouseWorldPos();
-            Vector2 pullVector = (Vector2)(dragStartWorld - mouseWorld);
-
-            if (pullVector.magnitude < minDragDistance)
+            if (smoothPullVector.magnitude < minDragDistance)
             {
                 transform.localPosition = startLocalPos;
                 return;
             }
 
-            if (pullVector.magnitude > maxDragDistance)
-                pullVector = pullVector.normalized * maxDragDistance;
-
-            Launch(pullVector * launchPower);
+            Launch(smoothPullVector * launchPower);
         }
+    }
+
+    // Deteksi menyentuh lantai (hanya aktif jika masih InAir; diabaikan jika sudah Scored)
+    private void OnCollisionEnter2D(Collision2D collision)
+    {
+        if (currentState != ShotState.InAir) return;
+
+        string colName = collision.collider.name.ToLower();
+        bool isFloorName = colName.Contains("floor") || colName.Contains("ground");
+        bool isBottomSurface = transform.localPosition.y <= floorMaxY && collision.contacts.Length > 0 && collision.contacts[0].normal.y > 0.65f;
+
+        if (isFloorName || isBottomSurface)
+        {
+            currentState = ShotState.MissedFloor;
+            CancelInvoke(nameof(HandleGoalResetComplete));
+            CancelInvoke(nameof(HandleFloorResetComplete));
+            Invoke(nameof(HandleFloorResetComplete), floorResetDelay);
+        }
+    }
+
+    // Cadangan deteksi masuk ring langsung dari bola jika trigger ring terlewat 1 frame
+    private void OnTriggerEnter2D(Collider2D other)
+    {
+        CheckRingEntry(other);
+    }
+
+    private void OnTriggerStay2D(Collider2D other)
+    {
+        CheckRingEntry(other);
+    }
+
+    private void CheckRingEntry(Collider2D other)
+    {
+        // Jika sudah Scored atau sudah terlanjur kena lantai (MissedFloor), abaikan
+        if (currentState != ShotState.InAir) return;
+        if (Time.time - lastBallScoreTime < 1f) return;
+
+        Basket_GoalTrigger trigger = other.GetComponent<Basket_GoalTrigger>();
+        if (trigger == null) return;
+
+        // Pastikan bola bergerak turun dan masuk melalui area dalam ring
+        if (rb.velocity.y > -0.25f) return;
+
+        float dx = Mathf.Abs(transform.position.x - other.transform.position.x);
+        if (dx > 0.72f) return;
+
+        if (transform.position.y < other.transform.position.y - 0.35f) return;
+
+        lastBallScoreTime = Time.time;
+        StartGoalReset();
+        trigger.onScore?.Invoke();
     }
 
     private void Launch(Vector2 velocity)
     {
-        isLaunched = true;
-        isResetScheduled = false;
+        currentState = ShotState.InAir;
+        airElapsedTime = 0f;
+        idleTimer = 0f;
+
         rb.bodyType = RigidbodyType2D.Dynamic;
         rb.velocity = velocity;
-        rb.angularVelocity = -velocity.x * 35f; // efek backspin alami
+        rb.angularVelocity = -velocity.x * 35f;
 
-        // Timer cadangan jika bola meleset dan tersangkut
-        Invoke(nameof(ResetBall), resetDelay);
+        AudioManagerEvan.Instance?.PlayShoot();
     }
 
-    // Dipanggil oleh Basket_GoalTrigger tepat saat bola masuk ke dalam ring
+    // Dipanggil oleh Basket_GoalTrigger atau CheckRingEntry tepat saat bola masuk ke dalam ring
     public void StartGoalReset()
     {
-        if (isResetScheduled) return;
-        isResetScheduled = true;
+        // Kunci state hanya jika masih InAir; jika sudah kena lantai duluan, abaikan
+        if (currentState != ShotState.InAir) return;
 
-        CancelInvoke(nameof(ResetBall));
-        Invoke(nameof(ResetBall), goalResetDelay);
+        currentState = ShotState.Scored;
+        lastBallScoreTime = Time.time;
+
+        CancelInvoke(nameof(HandleFloorResetComplete));
+        CancelInvoke(nameof(HandleGoalResetComplete));
+        Invoke(nameof(HandleGoalResetComplete), goalResetDelay);
     }
 
-    public void ResetBall()
+    private void HandleGoalResetComplete()
     {
-        isLaunched = false;
+        ResetBall(false);
+    }
+
+    private void HandleFloorResetComplete()
+    {
+        ResetBall(true);
+    }
+
+    public void ResetBall(bool countAsMiss = false)
+    {
+        CancelInvoke(nameof(HandleFloorResetComplete));
+        CancelInvoke(nameof(HandleGoalResetComplete));
+
+        if (countAsMiss)
+        {
+            onBallMissed?.Invoke();
+        }
+
+        currentState = ShotState.Ready;
         isDragging = false;
-        isResetScheduled = false;
+        airElapsedTime = 0f;
+        idleTimer = 0f;
+        currentPullVector = Vector2.zero;
+        smoothPullVector = Vector2.zero;
+
         rb.velocity = Vector2.zero;
         rb.angularVelocity = 0f;
         rb.bodyType = RigidbodyType2D.Kinematic;
+
         transform.localPosition = startLocalPos;
         transform.localRotation = Quaternion.identity;
+        rb.position = transform.position;
+        Physics2D.SyncTransforms();
+
         SetDotsActive(false);
+    }
+
+    public void SetSpawnPosition(Vector3 newLocalPos)
+    {
+        startLocalPos = newLocalPos;
     }
 
     private Vector3 GetMouseWorldPos()
@@ -155,28 +306,43 @@ public class BallSlingshot : MonoBehaviour
         GameObject dotParent = new GameObject("TrajectoryDots");
         dotParent.transform.SetParent(transform.parent);
         dots = new Transform[dotCount];
+        dotRenderers = new SpriteRenderer[dotCount];
 
-        // Buat sprite lingkaran dengan pinggiran gelap tipis agar tetap kontras di segala latar
-        Texture2D tex = new Texture2D(32, 32);
-        Color[] pixels = new Color[32 * 32];
-        for (int y = 0; y < 32; y++)
+        // Tekstur 64x64 dengan tepi anti-aliased halus agar lingkaran tidak bergerigi
+        int size = 64;
+        float center = (size - 1) * 0.5f;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+
+        Color[] pixels = new Color[size * size];
+        for (int y = 0; y < size; y++)
         {
-            for (int x = 0; x < 32; x++)
+            for (int x = 0; x < size; x++)
             {
-                float d = Vector2.Distance(new Vector2(x, y), new Vector2(15.5f, 15.5f));
-                if (d <= 12.5f)
-                    pixels[y * 32 + x] = Color.white;
-                else if (d <= 15f)
-                    pixels[y * 32 + x] = new Color(0.1f, 0.1f, 0.1f, 1f); // Outline gelap solid
+                float d = Vector2.Distance(new Vector2(x, y), new Vector2(center, center));
+                if (d <= 24f)
+                {
+                    pixels[y * size + x] = Color.white;
+                }
+                else if (d <= 29f)
+                {
+                    float blend = Mathf.InverseLerp(24f, 26f, d);
+                    float edgeAlpha = 1f - Mathf.InverseLerp(27.5f, 29f, d);
+                    Color c = Color.Lerp(Color.white, new Color(0.08f, 0.08f, 0.08f, 1f), blend);
+                    c.a = edgeAlpha;
+                    pixels[y * size + x] = c;
+                }
                 else
-                    pixels[y * 32 + x] = Color.clear;
+                {
+                    pixels[y * size + x] = Color.clear;
+                }
             }
         }
         tex.SetPixels(pixels);
         tex.Apply();
-        Sprite circleSprite = Sprite.Create(tex, new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f), 32f);
+        Sprite circleSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
 
-        // Gunakan shader Sprites/Default agar terang menyala tanpa teredup URP 2D Light
         Shader unlitShader = Shader.Find("Sprites/Default");
         Material dotMat = unlitShader != null ? new Material(unlitShader) : null;
 
@@ -187,12 +353,18 @@ public class BallSlingshot : MonoBehaviour
             SpriteRenderer sr = d.AddComponent<SpriteRenderer>();
             sr.sprite = circleSprite;
             if (dotMat != null) sr.material = dotMat;
-            sr.color = new Color(dotColor.r, dotColor.g, dotColor.b, 1f); // Solid 100%
             sr.sortingOrder = 50;
 
-            float scale = Mathf.Lerp(dotSize, dotSize * 0.65f, (float)i / dotCount);
+            float tNorm = (float)i / Mathf.Max(1, dotCount - 1);
+            float scale = Mathf.Lerp(dotSize, dotSize * 0.45f, tNorm);
             d.transform.localScale = new Vector3(scale, scale, 1f);
+
+            Color c = dotColor;
+            c.a = Mathf.Lerp(1f, 0.18f, tNorm);
+            sr.color = c;
+
             dots[i] = d.transform;
+            dotRenderers[i] = sr;
         }
         SetDotsActive(false);
     }
