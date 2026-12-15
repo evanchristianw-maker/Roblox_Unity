@@ -1,38 +1,56 @@
+// =====================================================================================
+//  PoolPhysics.cs  -  MESIN FISIKA BILLIARD (buatan sendiri, tidak memakai Rigidbody Unity)
+// -------------------------------------------------------------------------------------
+//  Alasan tidak memakai fisika bawaan Unity: spin (putaran) bola perlu dikontrol penuh.
+//
+//  Urutan kerja setiap langkah (Step, 600x per detik):
+//    1. Integrate()     -> gesekan kain + gerakkan bola + putar orientasi bola
+//    2. CollideBalls()  -> tumbukan bola dengan bola
+//    3. Cushions()      -> pantulan bola dengan bantalan (dinding)
+//    4. Pockets()       -> cek bola masuk kantong
+//
+//  Fungsi lain:
+//    Strike()  -> pukulan tongkat (mengatur kecepatan + spin awal bola putih)
+//    Sweep()   -> "sinar" untuk garis bidik (mencari benturan pertama)
+// =====================================================================================
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace Billiard2D
 {
+    // Satu ruas dinding bantalan: dari titik a ke b, n = arah normal (menghadap ke dalam meja).
     public struct Seg
     {
-        public Vector2 a, b, n;   // n = normal mengarah ke dalam meja
+        public Vector2 a, b, n;
         public Seg(Vector2 a, Vector2 b, Vector2 n) { this.a = a; this.b = b; this.n = n; }
     }
 
-    /// <summary>
-    /// Fisika billiard buatan sendiri: tergelincir vs menggelinding, spin (top/back/side),
-    /// tumbukan bola, pantulan bantalan dengan gesekan, dan kantong. Langkah tetap 1/600 detik.
-    /// </summary>
     public class PoolPhysics
     {
-        public readonly List<Ball> balls;
-        public readonly List<Seg> segs = new List<Seg>();
-        public readonly Vector2[] pocketPos = new Vector2[6];
-        public readonly float[] pocketCap = new float[6];
-        public readonly Vector2[] pocketAim = new Vector2[6];
-        public readonly Vector2[] pocketIn = new Vector2[6];
+        // ---- data meja ----
+        public readonly List<Ball> balls;                       // semua bola (diisi oleh PoolGame2D)
+        public readonly List<Seg> segs = new List<Seg>();       // dinding bantalan (6 ruas, ada celah di kantong)
+        public readonly Vector2[] pocketPos = new Vector2[6];   // pusat tiap kantong
+        public readonly float[] pocketCap = new float[6];       // radius tangkap tiap kantong
+        public readonly Vector2[] pocketAim = new Vector2[6];   // titik bidik AI untuk tiap kantong
+        public readonly Vector2[] pocketIn = new Vector2[6];    // arah "masuk" kantong (menuju ke dalam meja)
 
-        public System.Action<Ball, Ball, float> BallHit;   // a, b, kecepatan benturan
-        public System.Action<Ball, float> CushionHit;      // bola, kecepatan benturan
-        public System.Action<Ball, int> Pocketed;          // bola, indeks kantong
+        // ---- event: PoolGame2D mendaftar di sini untuk suara & aturan ----
+        public System.Action<Ball, Ball, float> BallHit;   // bola a menabrak bola b dengan kecepatan tertentu
+        public System.Action<Ball, float> CushionHit;      // bola menabrak bantalan
+        public System.Action<Ball, int> Pocketed;          // bola masuk kantong nomor i
 
-        int stepCount;
+        int stepCount;                                      // penghitung langkah (untuk merapikan orientasi berkala)
 
+        // ---- [A] MEMBUAT DINDING & KANTONG ----------------------------------------------
         public PoolPhysics(List<Ball> balls)
         {
             this.balls = balls;
             float hx = Cfg.L * 0.5f, hy = Cfg.W * 0.5f;
-            float gc = 0.46f, gs = 0.30f;
+            float gc = 0.46f;   // lebar celah di pojok (kantong pojok)
+            float gs = 0.30f;   // setengah lebar celah di kantong samping
+
+            // 6 ruas dinding: atas (2 ruas), bawah (2 ruas), kiri (1), kanan (1).
             segs.Add(new Seg(new Vector2(-hx + gc, hy), new Vector2(-gs, hy), new Vector2(0f, -1f)));
             segs.Add(new Seg(new Vector2(gs, hy), new Vector2(hx - gc, hy), new Vector2(0f, -1f)));
             segs.Add(new Seg(new Vector2(-hx + gc, -hy), new Vector2(-gs, -hy), new Vector2(0f, 1f)));
@@ -40,6 +58,7 @@ namespace Billiard2D
             segs.Add(new Seg(new Vector2(-hx, -hy + gc), new Vector2(-hx, hy - gc), new Vector2(1f, 0f)));
             segs.Add(new Seg(new Vector2(hx, -hy + gc), new Vector2(hx, hy - gc), new Vector2(-1f, 0f)));
 
+            // Kantong 0-3 = pojok, 4-5 = tengah (atas & bawah).
             int i = 0;
             for (int sx = -1; sx <= 1; sx += 2)
             {
@@ -62,25 +81,36 @@ namespace Billiard2D
             }
         }
 
-        /// <summary>Pukulan tongkat: kecepatan + spin. a = samping (kanan +), b = atas(+)/bawah(-).</summary>
+        // ---- [B] PUKULAN TONGKAT --------------------------------------------------------
+        /// <summary>
+        /// Memberi bola putih kecepatan + spin awal.
+        ///   a = titik pukul kiri/kanan (-1..1)  -> putaran samping (side spin)
+        ///   b = titik pukul atas/bawah (-1..1)  -> topspin (+) / backspin (-)
+        /// Pukulan tepat di tengah (a=b=0) membuat bola tergelincir dulu baru menggelinding.
+        /// </summary>
         public static void Strike(Ball cue, Vector2 dir, float speed, float a, float b)
         {
             cue.vel = dir * speed;
-            float k = 1.375f * speed / Cfg.R;
+            float k = 1.375f * speed / Cfg.R;   // faktor fisika bola pejal (2.5 x OffMax)
             cue.wx = -dir.y * k * b;
             cue.wy = dir.x * k * b;
             cue.wz = k * a;
             cue.sliding = true;
         }
 
+        // ---- [C] SATU LANGKAH SIMULASI --------------------------------------------------
+        /// <summary>Memajukan simulasi sebesar dt detik. Mengembalikan true jika masih ada bola bergerak.</summary>
         public bool Step(float dt)
         {
             int n = balls.Count;
+
+            // 1. gesekan + gerak
             for (int i = 0; i < n; i++)
             {
                 Ball b = balls[i];
                 if (!b.pocketed) Integrate(b, dt);
             }
+            // 2. tumbukan bola-bola (2 putaran supaya tumpukan bola di segitiga stabil)
             for (int pass = 0; pass < 2; pass++)
             {
                 for (int i = 0; i < n; i++)
@@ -95,6 +125,7 @@ namespace Billiard2D
                     }
                 }
             }
+            // 3 & 4. bantalan dan kantong
             for (int i = 0; i < n; i++)
             {
                 Ball b = balls[i];
@@ -105,11 +136,17 @@ namespace Billiard2D
             stepCount++;
             if ((stepCount & 255) == 0)
                 for (int i = 0; i < n; i++) balls[i].Renormalize();
+
             bool any = false;
             for (int i = 0; i < n; i++) if (!balls[i].pocketed && balls[i].Moving) { any = true; break; }
             return any;
         }
 
+        // ---- [D] GESEKAN KAIN: TERGELINCIR -> MENGGELINDING -----------------------------
+        // u = kecepatan titik bola yang menyentuh kain.
+        //   u != 0  -> bola TERGELINCIR: gesekan memperlambat bola dan mempercepat putarannya
+        //   u == 0  -> bola MENGGELINDING murni: hanya ada hambatan kecil (RollDecel)
+        // Inilah yang membuat efek follow (topspin) dan draw (backspin) terjadi secara alami.
         void Integrate(Ball b, float dt)
         {
             float R = Cfg.R;
@@ -118,38 +155,45 @@ namespace Billiard2D
             float ux = v.x - R * b.wy;
             float uy = v.y + R * b.wx;
             float um = Mathf.Sqrt(ux * ux + uy * uy);
+
             if (um > 0.03f)
             {
+                // --- masih tergelincir ---
                 b.sliding = true;
-                float ix = ux / um, iy = uy / um;
-                float du = 3.5f * Cfg.MuSlide * Cfg.G * dt;
-                float f = du > um ? um / du : 1f;
+                float ix = ux / um, iy = uy / um;                    // arah gesekan
+                float du = 3.5f * Cfg.MuSlide * Cfg.G * dt;           // seberapa banyak u berkurang dalam langkah ini
+                float f = du > um ? um / du : 1f;                    // jika u habis di tengah langkah, hanya sebagian waktu yang tergelincir
                 float dte = dt * f;
-                v.x -= ix * Cfg.MuSlide * Cfg.G * dte;
+                v.x -= ix * Cfg.MuSlide * Cfg.G * dte;               // bola melambat
                 v.y -= iy * Cfg.MuSlide * Cfg.G * dte;
-                float aw = 2.5f * Cfg.MuSlide * Cfg.G / R * dte;
+                float aw = 2.5f * Cfg.MuSlide * Cfg.G / R * dte;     // putaran bertambah
                 b.wx += -iy * aw;
                 b.wy += ix * aw;
-                if (f < 1f) { b.wy = v.x / R; b.wx = -v.y / R; }
+                if (f < 1f) { b.wy = v.x / R; b.wx = -v.y / R; }     // sudah menggelinding murni
             }
             else
             {
+                // --- menggelinding murni ---
                 b.sliding = false;
                 float sp = v.magnitude;
                 if (sp > 0f)
                 {
-                    float ns = sp - Cfg.RollDecel * dt;
-                    if (ns < Cfg.StopSpeed) { v = Vector2.zero; b.wx = 0f; b.wy = 0f; }
+                    float ns = sp - Cfg.RollDecel * dt;              // hambatan konstan
+                    if (ns < Cfg.StopSpeed) { v = Vector2.zero; b.wx = 0f; b.wy = 0f; }   // berhenti
                     else { v *= ns / sp; b.wy = v.x / R; b.wx = -v.y / R; }
                 }
                 else { b.wx = 0f; b.wy = 0f; }
             }
+
+            // putaran samping (side spin) pelan-pelan hilang
             float az = Cfg.PivotDecel * dt;
             if (Mathf.Abs(b.wz) <= az) b.wz = 0f; else b.wz -= Mathf.Sign(b.wz) * az;
 
+            // gerakkan bola
             b.vel = v;
             b.pos += v * dt;
 
+            // putar orientasi bola (untuk tampilan angka yang berputar)
             float wm = Mathf.Sqrt(b.wx * b.wx + b.wy * b.wy + b.wz * b.wz);
             if (wm > 0.05f)
             {
@@ -162,27 +206,35 @@ namespace Billiard2D
             }
         }
 
+        // ---- [E] TUMBUKAN BOLA vs BOLA --------------------------------------------------
+        // Dua bola bermassa sama: hanya komponen kecepatan di sepanjang garis penghubung pusat yang dipertukarkan.
+        // Putaran (spin) TIDAK diubah; setelah tumbukan gesekan kain yang menyesuaikan (itulah draw/follow).
         void CollideBalls(Ball a, Ball b)
         {
             Vector2 d = b.pos - a.pos;
             float min = 2f * Cfg.R;
             float sq = d.sqrMagnitude;
-            if (sq >= min * min) return;
+            if (sq >= min * min) return;                         // tidak bersentuhan
             float dist = Mathf.Sqrt(sq);
-            Vector2 n = dist > 1e-6f ? d / dist : Vector2.right;
-            float rel = Vector2.Dot(a.vel - b.vel, n);
+            Vector2 n = dist > 1e-6f ? d / dist : Vector2.right; // arah tumbukan
+            float rel = Vector2.Dot(a.vel - b.vel, n);           // kecepatan saling mendekat
             if (rel > 0f)
             {
-                float j = (1f + Cfg.EBall) * rel * 0.5f;
+                float j = (1f + Cfg.EBall) * rel * 0.5f;         // impuls
                 a.vel -= n * j;
                 b.vel += n * j;
-                if (BallHit != null) BallHit(a, b, rel);
+                if (BallHit != null) BallHit(a, b, rel);         // kabari game (suara + aturan)
             }
+            // dorong keluar supaya tidak saling menumpuk
             float pen = min - dist;
             a.pos -= n * (pen * 0.5f);
             b.pos += n * (pen * 0.5f);
         }
 
+        // ---- [F] PANTULAN DI BANTALAN ---------------------------------------------------
+        // Untuk tiap dinding: cari titik terdekat, jika jaraknya < jari-jari bola berarti menabrak.
+        // Pantulan normal kehilangan sebagian energi (semakin cepat bola, semakin banyak yang hilang).
+        // Ada juga gesekan kecil di dinding: inilah yang membuat side spin membelokkan bola.
         void Cushions(Ball b)
         {
             float R = Cfg.R;
@@ -191,18 +243,20 @@ namespace Billiard2D
                 Seg s = segs[i];
                 Vector2 ab = s.b - s.a;
                 float t = Mathf.Clamp01(Vector2.Dot(b.pos - s.a, ab) / Vector2.Dot(ab, ab));
-                Vector2 c = s.a + ab * t;
+                Vector2 c = s.a + ab * t;              // titik terdekat pada dinding
                 Vector2 d = b.pos - c;
                 float dist = d.magnitude;
-                if (dist >= R) continue;
+                if (dist >= R) continue;               // belum menabrak
                 Vector2 n = dist > 1e-6f ? d / dist : s.n;
                 float vn = Vector2.Dot(b.vel, n);
-                if (vn < 0f)
+                if (vn < 0f)                           // sedang menuju dinding
                 {
                     float speed = -vn;
-                    float e = Mathf.Lerp(0.86f, 0.62f, Mathf.Clamp01(speed / 18f));
+                    float e = Mathf.Lerp(0.86f, 0.62f, Mathf.Clamp01(speed / 18f));   // kekenyalan
                     float jn = -(1f + e) * vn;
-                    b.vel += n * jn;
+                    b.vel += n * jn;                   // pantulan
+
+                    // gesekan di dinding (menyebabkan efek side spin)
                     Vector2 tg = new Vector2(-n.y, n.x);
                     float ut = Vector2.Dot(b.vel, tg) - R * b.wz;
                     float jt = -ut / 3.5f;
@@ -210,19 +264,23 @@ namespace Billiard2D
                     jt = Mathf.Clamp(jt, -lim, lim);
                     b.vel += tg * jt;
                     b.wz += -2.5f * jt / R;
-                    if (CushionHit != null) CushionHit(b, speed);
+
+                    if (CushionHit != null) CushionHit(b, speed);   // kabari game (suara + aturan)
                 }
-                b.pos += n * (R - dist);
+                b.pos += n * (R - dist);               // dorong keluar dari dinding
             }
         }
 
+        // ---- [G] KANTONG ----------------------------------------------------------------
+        // Bola masuk kantong jika (1) cukup dekat ke pusat kantong, atau
+        // (2) pusat bola sudah melewati garis dinding lewat celah kantong.
         void Pockets(Ball b)
         {
             float hx = Cfg.L * 0.5f, hy = Cfg.W * 0.5f;
             bool outside = Mathf.Abs(b.pos.x) > hx || Mathf.Abs(b.pos.y) > hy;
             int bi = 0;
             float bd = 1e9f;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 6; i++)                  // cari kantong terdekat
             {
                 float d = (pocketPos[i] - b.pos).magnitude;
                 if (d < bd) { bd = d; bi = i; }
@@ -233,22 +291,28 @@ namespace Billiard2D
                 b.pocketIndex = bi;
                 b.vel = Vector2.zero;
                 b.sliding = false;
-                if (Pocketed != null) Pocketed(b, bi);
+                if (Pocketed != null) Pocketed(b, bi);   // kabari game
             }
             else if (outside)
             {
+                // pengaman: kalau bola entah bagaimana keluar meja bukan lewat kantong, kembalikan ke dalam
                 b.pos = new Vector2(Mathf.Clamp(b.pos.x, -hx + Cfg.R, hx - Cfg.R), Mathf.Clamp(b.pos.y, -hy + Cfg.R, hy - Cfg.R));
                 b.vel = Vector2.zero;
             }
         }
 
-        // ---------------------------------------------------------------- sapuan lingkaran (untuk garis bidik)
-        /// <summary>Menggerakkan lingkaran (jari-jari bola) dari o searah dir; cari benturan pertama dengan bola lain / bantalan.</summary>
+        // ---- [H] SINAR UNTUK GARIS BIDIK ------------------------------------------------
+        /// <summary>
+        /// Menggeser lingkaran (sebesar bola) dari titik o ke arah dir, lalu mencari benturan pertama
+        /// dengan bola lain atau dinding. Dipakai menggambar garis bidik, ghost ball, dan garis pantul.
+        /// </summary>
         public bool Sweep(Vector2 o, Vector2 dir, Ball ignore, out float tHit, out Ball hitBall, out Vector2 normal)
         {
             float R = Cfg.R;
             tHit = 1e9f; hitBall = null; normal = Vector2.zero;
             bool got = false;
+
+            // a. benturan dengan bola lain (jarak pusat = 2R)
             for (int i = 0; i < balls.Count; i++)
             {
                 Ball c = balls[i];
@@ -260,6 +324,7 @@ namespace Billiard2D
                     normal = (o + dir * t - c.pos).normalized;
                 }
             }
+            // b. benturan dengan dinding (sisi datar) dan ujung dinding (sudut kantong)
             for (int i = 0; i < segs.Count; i++)
             {
                 Seg s = segs[i];
@@ -291,6 +356,8 @@ namespace Billiard2D
             return got;
         }
 
+        // Titik pertama di mana lingkaran yang bergerak (dari o, arah dir) menyentuh lingkaran diam
+        // berpusat di c dengan jarak pusat rad. (Persamaan kuadrat jarak.)
         static bool SweepPoint(Vector2 o, Vector2 dir, Vector2 c, float rad, out float t)
         {
             Vector2 f = o - c;
