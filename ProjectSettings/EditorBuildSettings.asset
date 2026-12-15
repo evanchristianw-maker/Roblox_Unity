@@ -6,6 +6,24 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/_MainHub/Scenes/MainMenu.unity
+    guid: a6b6812d594edea4d9c66573fe1a461a
+  - enabled: 1
+    path: Assets/_GameDaffa/Scenes/AquaFrenzy.unity
+    guid: 2cda990e2423bbf4892e6590ba056729
+  - enabled: 1
+    path: Assets/_GameVicky/Scenes/Billiard2D.unity
+    guid: 3e4e66fcd00778e40a54c0ce23824955
+  - enabled: 1
+    path: Assets/_GameIlyas/Scenes/AstroDodge.unity
+    guid: 7965c504afd4d244da3789160df918f2
+  - enabled: 1
+    path: Assets/_GameEvan/Scenes/StreetBasketball23.unity
+    guid: 7151701d5f2cfa54aada82636aa30663
+  - enabled: 0
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
+  - enabled: 0
+    path: Assets/Scenes/Billiard2D.unity
+    guid: e16548eab4acb7c45b2e62ebd9578f89
   m_configObjects: {}
