@@ -1,3 +1,4 @@
+
 using UnityEngine;
 using System.Collections;
 
@@ -16,49 +17,66 @@ public class BubbleSpawnerUI : MonoBehaviour
     public float maxSize = 40f;
 
     private Coroutine spawnCoroutine;
-    private bool isSpawning;
+    private bool isSpawning = false;
+
 
     private void Start()
     {
+        // Memastikan Prefab dan Container sudah diatur.
         if (bubblePrefab == null || bubbleContainer == null)
         {
-            Debug.LogError("Prefab atau Container belum diatur!");
+            Debug.LogError(
+                "BubbleSpawnerUI: Prefab atau Container belum diatur!"
+            );
+
             enabled = false;
             return;
         }
 
+        // Memulai spawn gelembung.
         StartSpawning();
     }
 
-    private void Update()
+
+    private void OnEnable()
     {
-        // Hentikan proses spawn ketika Win atau Lose.
-        if (Time.timeScale == 0f)
-        {
-            StopSpawning();
-        }
-        else if (!isSpawning)
+        // Memulai kembali spawn ketika Container diaktifkan.
+        if (bubblePrefab != null && bubbleContainer != null)
         {
             StartSpawning();
         }
     }
 
+
+    private void OnDisable()
+    {
+        // Menghentikan spawn ketika Container dinonaktifkan.
+        StopSpawning();
+    }
+
+
+    // Memulai proses spawn gelembung.
     public void StartSpawning()
     {
-        if (isSpawning || bubblePrefab == null || bubbleContainer == null)
+        if (isSpawning ||
+            bubblePrefab == null ||
+            bubbleContainer == null)
+        {
             return;
+        }
 
         isSpawning = true;
+
         spawnCoroutine = StartCoroutine(SpawnBubbles());
     }
 
+
+    // Proses pembuatan gelembung.
     private IEnumerator SpawnBubbles()
     {
         while (isSpawning)
         {
-            if (Time.timeScale == 0f)
-                break;
-
+            // Membuat gelembung jika belum mencapai batas maksimal.
             if (bubbleContainer.childCount < maxBubbles)
             {
                 GameObject bubble = Instantiate(
@@ -77,11 +95,16 @@ public class BubbleSpawnerUI : MonoBehaviour
 
                     float size = Random.Range(minSize, maxSize);
 
+                    float minX = -width / 2f + size / 2f;
+                    float maxX = width / 2f - size / 2f;
+
+                    // Menentukan posisi horizontal secara acak.
                     float x = Random.Range(
-                        -width / 2f + size / 2f,
-                        width / 2f - size / 2f
+                        Mathf.Min(minX, maxX),
+                        Mathf.Max(minX, maxX)
                     );
 
+                    // Memulai gelembung dari bawah layar.
                     float y = -height / 2f - size / 2f;
 
                     rect.sizeDelta = new Vector2(size, size);
@@ -89,15 +112,22 @@ public class BubbleSpawnerUI : MonoBehaviour
 
                     bubble.transform.SetAsLastSibling();
                 }
+
+                Debug.Log("Bubble UI berhasil dibuat.");
             }
 
-            yield return new WaitForSeconds(spawnInterval);
+            // Menggunakan waktu nyata.
+            // Tetap berjalan meskipun Time.timeScale = 0.
+            yield return new WaitForSecondsRealtime(
+                Mathf.Max(0.05f, spawnInterval)
+            );
         }
 
-        isSpawning = false;
         spawnCoroutine = null;
     }
 
+
+    // Menghentikan proses spawn.
     public void StopSpawning()
     {
         isSpawning = false;
@@ -109,6 +139,8 @@ public class BubbleSpawnerUI : MonoBehaviour
         }
     }
 
+
+    // Menghentikan spawn sekaligus menghapus semua gelembung.
     public void StopAndClearBubbles()
     {
         StopSpawning();
@@ -117,7 +149,9 @@ public class BubbleSpawnerUI : MonoBehaviour
         {
             for (int i = bubbleContainer.childCount - 1; i >= 0; i--)
             {
-                Destroy(bubbleContainer.GetChild(i).gameObject);
+                Destroy(
+                    bubbleContainer.GetChild(i).gameObject
+                );
             }
         }
     }

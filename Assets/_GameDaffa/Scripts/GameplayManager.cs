@@ -1,19 +1,22 @@
 
+using System.Collections;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class GameplayManager : MonoBehaviour
 {
-    // Menentukan apakah permainan langsung dimulai setelah Restart.
+    // Menentukan apakah permainan langsung dimulai setelah Scene di-reload.
+    // Digunakan oleh tombol Restart agar permainan langsung masuk gameplay.
     public static bool StartDirectlyAfterReload = false;
 
     // Menyimpan status apakah gameplay sedang berjalan.
-    // Bisa dibaca script lain, tetapi diubah melalui method khusus.
+    // Dapat dibaca script lain melalui properti ini.
     public static bool IsGameplayStarted { get; private set; }
 
 
-    [Header("Halaman Petunjuk")]
+    [Header("HALAMAN PETUNJUK")]
 
-    [Tooltip("Background halaman petunjuk.")]
+    [Tooltip("Background utama halaman petunjuk.")]
     public GameObject backgroundPetunjuk;
 
     [Tooltip("Container gelembung pada halaman petunjuk.")]
@@ -22,17 +25,35 @@ public class GameplayManager : MonoBehaviour
     [Tooltip("Tombol PLAY pada halaman petunjuk.")]
     public GameObject tombolKerang;
 
+    [Tooltip("Tombol EXIT menuju Main Menu Utama pada halaman petunjuk.")]
+    public GameObject tombolExitToMainMenu;
 
-    [Header("Halaman Gameplay")]
 
-    [Tooltip("Panel utama gameplay.")]
+    [Header("HALAMAN GAMEPLAY")]
+
+    [Tooltip("Panel utama yang berisi tampilan gameplay.")]
     public GameObject gameplayPanel;
 
     [Tooltip("Container tampilan nyawa Player.")]
     public GameObject lifeContainer;
 
+    [Tooltip("Tombol EXIT pada tampilan gameplay.")]
+    public GameObject tombolExitGameplay;
 
-    [Header("Background Music")]
+
+    [Header("PANEL WIN")]
+
+    [Tooltip("Tombol EXIT pada panel kemenangan.")]
+    public GameObject tombolExitWin;
+
+
+    [Header("PANEL LOSE")]
+
+    [Tooltip("Tombol EXIT pada panel kekalahan.")]
+    public GameObject tombolExitLose;
+
+
+    [Header("BACKGROUND MUSIC")]
 
     [Tooltip("Audio Source musik halaman petunjuk.")]
     public AudioSource petunjukBGM;
@@ -41,36 +62,42 @@ public class GameplayManager : MonoBehaviour
     public AudioSource gameplayBGM;
 
 
+    [Header("PENGATURAN EXIT")]
+
+    [Tooltip("Waktu tunggu agar suara EXIT selesai sebelum Scene dimuat ulang.")]
+    public float exitSoundDuration = 0.5f;
+
+
+    // Mencegah proses Exit dan Restart berjalan bersamaan.
+    private bool isProcessingTransition = false;
+
+
     private void Start()
     {
-        // Memastikan gameplay belum berjalan saat Scene dibuka.
-        IsGameplayStarted = false;
+        // Memastikan gameplay berhenti saat Scene pertama kali disiapkan.
+        SetGameplayStarted(false);
 
-        // Menghentikan aktivitas berbasis waktu.
+        // Membekukan waktu sementara halaman awal disiapkan.
         Time.timeScale = 0f;
 
-        // Menghentikan kedua musik sebelum menentukan halaman awal.
-        if (petunjukBGM != null)
-            petunjukBGM.Stop();
+        // Menghentikan BGM sebelumnya.
+        StopPetunjukMusic();
+        StopGameplayMusic();
 
-        if (gameplayBGM != null)
-            gameplayBGM.Stop();
-
+        // Memastikan tombol EXIT aktif.
+        // Aktivasi ini juga berlaku untuk tombol di dalam panel Win dan Lose.
+        ActivateExitButtons();
 
         // Menampilkan halaman petunjuk.
-        backgroundPetunjuk.SetActive(true);
-        bubbleContainer.SetActive(true);
-        tombolKerang.SetActive(true);
+        ShowInstructionPage();
 
-        // Menyembunyikan halaman gameplay.
-        gameplayPanel.SetActive(false);
-        lifeContainer.SetActive(false);
-
-
-        // Jika permainan dimulai ulang, langsung masuk gameplay.
+        // Memeriksa apakah Scene dimuat ulang melalui tombol Restart.
         if (StartDirectlyAfterReload)
         {
+            // Mengembalikan flag agar tidak memengaruhi reload berikutnya.
             StartDirectlyAfterReload = false;
+
+            // Langsung memulai gameplay dari kondisi awal.
             StartGameplay(false);
         }
         else
@@ -81,23 +108,87 @@ public class GameplayManager : MonoBehaviour
     }
 
 
-    // Mengubah status gameplay dari script lain.
+    // Mengubah status gameplay agar dapat digunakan script lain.
     public static void SetGameplayStarted(bool status)
     {
         IsGameplayStarted = status;
 
         Debug.Log(
             status
-            ? "STATUS GAMEPLAY: BERJALAN"
-            : "STATUS GAMEPLAY: BERHENTI"
+                ? "STATUS GAMEPLAY: BERJALAN"
+                : "STATUS GAMEPLAY: BERHENTI"
         );
+    }
+
+
+    // Memastikan seluruh tombol EXIT dalam keadaan aktif.
+    // Parent panel tetap menentukan kapan tombol tersebut terlihat.
+    private void ActivateExitButtons()
+    {
+        if (tombolExitToMainMenu != null)
+            tombolExitToMainMenu.SetActive(true);
+
+        if (tombolExitGameplay != null)
+            tombolExitGameplay.SetActive(true);
+
+        if (tombolExitWin != null)
+            tombolExitWin.SetActive(true);
+
+        if (tombolExitLose != null)
+            tombolExitLose.SetActive(true);
+    }
+
+
+    // Menampilkan halaman petunjuk dan menyembunyikan gameplay.
+    private void ShowInstructionPage()
+    {
+        if (backgroundPetunjuk != null)
+            backgroundPetunjuk.SetActive(true);
+
+        if (bubbleContainer != null)
+            bubbleContainer.SetActive(true);
+
+        if (tombolKerang != null)
+            tombolKerang.SetActive(true);
+
+        if (tombolExitToMainMenu != null)
+            tombolExitToMainMenu.SetActive(true);
+
+        if (gameplayPanel != null)
+            gameplayPanel.SetActive(false);
+
+        if (lifeContainer != null)
+            lifeContainer.SetActive(false);
+    }
+
+
+    // Menyembunyikan halaman petunjuk dan menampilkan gameplay.
+    private void ShowGameplayPage()
+    {
+        if (backgroundPetunjuk != null)
+            backgroundPetunjuk.SetActive(false);
+
+        if (bubbleContainer != null)
+            bubbleContainer.SetActive(false);
+
+        if (tombolKerang != null)
+            tombolKerang.SetActive(false);
+
+        if (tombolExitToMainMenu != null)
+            tombolExitToMainMenu.SetActive(false);
+
+        if (gameplayPanel != null)
+            gameplayPanel.SetActive(true);
+
+        if (lifeContainer != null)
+            lifeContainer.SetActive(true);
     }
 
 
     // Memutar musik halaman petunjuk.
     private void PlayPetunjukMusic()
     {
-        if (petunjukBGM != null)
+        if (petunjukBGM != null && !petunjukBGM.isPlaying)
         {
             petunjukBGM.Play();
             Debug.Log("BGM PETUNJUK DIMULAI!");
@@ -105,21 +196,18 @@ public class GameplayManager : MonoBehaviour
     }
 
 
-    // Menghentikan musik halaman petunjuk.
+    // Menghentikan musik halaman petunjuk saja.
     private void StopPetunjukMusic()
     {
         if (petunjukBGM != null)
-        {
             petunjukBGM.Stop();
-            Debug.Log("BGM PETUNJUK DIHENTIKAN!");
-        }
     }
 
 
     // Memutar musik gameplay.
     private void PlayGameplayMusic()
     {
-        if (gameplayBGM != null)
+        if (gameplayBGM != null && !gameplayBGM.isPlaying)
         {
             gameplayBGM.Play();
             Debug.Log("BGM GAMEPLAY DIMULAI!");
@@ -127,7 +215,8 @@ public class GameplayManager : MonoBehaviour
     }
 
 
-    // Menghentikan musik gameplay.
+    // Menghentikan musik gameplay saja.
+    // Audio efek lainnya tidak ikut dihentikan.
     public void StopGameplayMusic()
     {
         if (gameplayBGM != null)
@@ -141,8 +230,7 @@ public class GameplayManager : MonoBehaviour
     // Dipanggil ketika tombol PLAY ditekan.
     public void PlayGame()
     {
-        // Mencegah gameplay dimulai berulang kali.
-        if (IsGameplayStarted)
+        if (IsGameplayStarted || isProcessingTransition)
             return;
 
         StartGameplay(true);
@@ -152,35 +240,100 @@ public class GameplayManager : MonoBehaviour
     // Mengatur perpindahan dari halaman petunjuk ke gameplay.
     private void StartGameplay(bool playButtonSFX)
     {
-        // Menandakan bahwa gameplay sudah dimulai.
+        // Menandakan bahwa gameplay sedang berjalan.
         SetGameplayStarted(true);
 
-        // Mengaktifkan kembali waktu permainan.
+        // Mengaktifkan waktu permainan.
         Time.timeScale = 1f;
 
-
-        // Memutar suara tombol PLAY jika benar-benar ditekan.
+        // Memainkan suara tombol PLAY.
         if (playButtonSFX && AudioManager.Instance != null)
-        {
             AudioManager.Instance.PlayButtonSound();
-        }
 
-
-        // Menghentikan musik halaman petunjuk.
+        // Menghentikan musik petunjuk.
         StopPetunjukMusic();
 
-        // Menyembunyikan halaman petunjuk.
-        backgroundPetunjuk.SetActive(false);
-        bubbleContainer.SetActive(false);
-        tombolKerang.SetActive(false);
-
         // Menampilkan halaman gameplay.
-        gameplayPanel.SetActive(true);
-        lifeContainer.SetActive(true);
+        ShowGameplayPage();
 
         // Memulai musik gameplay.
         PlayGameplayMusic();
 
         Debug.Log("PERMAINAN DIMULAI!");
+    }
+
+
+    // Dipanggil oleh seluruh tombol EXIT.
+    // Mengembalikan pemain ke halaman petunjuk dalam kondisi awal.
+    public void ReturnToMainMenu()
+    {
+        if (isProcessingTransition)
+            return;
+
+        StartCoroutine(ReturnToMainMenuRoutine());
+    }
+
+
+    // Menjalankan proses EXIT dan memuat ulang Scene.
+    private IEnumerator ReturnToMainMenuRoutine()
+    {
+        isProcessingTransition = true;
+
+        // Memastikan reload berikutnya tidak langsung memulai gameplay.
+        StartDirectlyAfterReload = false;
+
+        // Menghentikan status gameplay.
+        SetGameplayStarted(false);
+
+        // Menghentikan BGM gameplay saja.
+        StopGameplayMusic();
+
+        // Memainkan suara EXIT sebelum Scene dimuat ulang.
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlayExitSound();
+        }
+
+        // Membekukan waktu permainan.
+        // WaitForSecondsRealtime tetap berjalan meskipun Time.timeScale = 0.
+        Time.timeScale = 0f;
+
+        // Memberi waktu agar suara EXIT terdengar.
+        yield return new WaitForSecondsRealtime(exitSoundDuration);
+
+        Debug.Log("KEMBALI KE HALAMAN PETUNJUK.");
+
+        // Memuat ulang Scene untuk mereset skor, nyawa, posisi,
+        // objek ikan, dan kondisi permainan lainnya.
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+
+    // Dipanggil oleh tombol RESTART pada panel Win dan Lose.
+    // Memulai ulang permainan dari kondisi awal tanpa kembali ke petunjuk.
+    public void RestartGame()
+    {
+        if (isProcessingTransition)
+            return;
+
+        isProcessingTransition = true;
+
+        // Memberi tanda agar Scene langsung masuk gameplay setelah reload.
+        StartDirectlyAfterReload = true;
+
+        // Menghentikan status gameplay sementara.
+        SetGameplayStarted(false);
+
+        // Mengaktifkan waktu sebelum memuat ulang Scene.
+        Time.timeScale = 1f;
+
+        // Menghentikan BGM sebelumnya.
+        StopGameplayMusic();
+        StopPetunjukMusic();
+
+        Debug.Log("RESTART GAME: MEMULAI DARI AWAL.");
+
+        // Memuat ulang Scene aktif.
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 }
