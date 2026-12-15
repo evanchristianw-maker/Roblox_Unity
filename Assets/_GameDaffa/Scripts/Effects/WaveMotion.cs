@@ -1,4 +1,3 @@
-
 using UnityEngine;
 
 public class WaveMotion : MonoBehaviour
@@ -18,29 +17,33 @@ public class WaveMotion : MonoBehaviour
     private Vector3 startScale;
     private Quaternion startRotation;
 
-    void Start()
+    private void Start()
     {
         startPosition = transform.localPosition;
         startScale = transform.localScale;
         startRotation = transform.localRotation;
     }
 
-    void Update()
+    private void Update()
     {
+        // Hentikan animasi ketika permainan selesai.
+        if (Time.timeScale == 0f)
+            return;
+
         float wave = Mathf.Sin(Time.time * moveSpeed);
 
-        // Gerakan naik dan turun
+        // Gerakan naik dan turun.
         transform.localPosition = startPosition +
             new Vector3(0f, wave * moveAmount, 0f);
 
-        // Gerakan bergoyang
+        // Gerakan bergoyang.
         float rotation = Mathf.Sin(Time.time * moveSpeed * 0.7f)
                          * rotationAmount;
 
         transform.localRotation = startRotation *
             Quaternion.Euler(0f, 0f, rotation);
 
-        // Perubahan ukuran secara perlahan
+        // Perubahan ukuran secara perlahan.
         float scaleWave = Mathf.Sin(Time.time * scaleSpeed);
 
         transform.localScale = startScale *

@@ -81,7 +81,7 @@ public class GameManager : MonoBehaviour
         Time.timeScale = 1f;
     }
 
-    // Dipanggil tombol PAUSE dan tombol LANJUT (atau tekan P / Escape)
+    // Dipanggil tombol PAUSE dan LANJUT (atau tekan P / Escape)
     public void TogglePause()
     {
         if (!IsStarted || IsGameOver) return;
@@ -124,6 +124,34 @@ public class GameManager : MonoBehaviour
     // Dipanggil tombol RESTART (atau tekan R)
     public void RestartGame()
     {
+        ResetRound();
+        Show(pauseButton, true);
+        Time.timeScale = 1f;
+    }
+
+    // Dipanggil tombol MENU: kembali ke layar ASTRO DODGE
+    public void BackToMenu()
+    {
+        ResetRound();
+        IsStarted = false;
+        Show(pauseButton, false);
+        Show(startPanel, true);
+        Time.timeScale = 0f;
+    }
+
+    // Dipanggil tombol KELUAR
+    public void QuitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
+
+    // Bersihkan meteor, reset pesawat dan skor
+    private void ResetRound()
+    {
         foreach (Asteroid a in FindObjectsOfType<Asteroid>())
             Destroy(a.gameObject);
 
@@ -136,9 +164,6 @@ public class GameManager : MonoBehaviour
 
         Show(gameOverPanel, false);
         Show(pausePanel, false);
-        Show(pauseButton, true);
-
-        Time.timeScale = 1f;
         UpdateUI();
     }
 
