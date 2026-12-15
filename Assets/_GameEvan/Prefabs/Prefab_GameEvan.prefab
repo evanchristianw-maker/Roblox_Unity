@@ -460,7 +460,7 @@ MonoBehaviour:
   ballSlingshot: {fileID: 2676478422590831057}
   ballSprite: {fileID: 1562817045721033594}
   startDuration: 30
-  targetWinScore: 10
+  targetWinScore: 9
   basePoints: 1
   bonusTimeNormal: 2
   bonusTimeOnFire: 3
@@ -489,7 +489,7 @@ MonoBehaviour:
   sprite2: {fileID: -978938154, guid: 67900f8a763a0d74e9bd4e04ab39b63d, type: 3}
   sprite1: {fileID: -1293059856, guid: 67900f8a763a0d74e9bd4e04ab39b63d, type: 3}
   spriteGo: {fileID: 21300000, guid: a0769aa517ee4224bab0248b57838f83, type: 3}
-  mainHubSceneName: MainHub
+  mainHubSceneName: MainMenu
 --- !u!1 &454172252139523375
 GameObject:
   m_ObjectHideFlags: 0
@@ -1051,7 +1051,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &8583857556047957857
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1704,7 +1704,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &6467207616037010391
 RectTransform:
   m_ObjectHideFlags: 0
@@ -2544,7 +2544,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 78856e83306e1474c8994bb12ac3d46a, type: 3}
+  m_Sprite: {fileID: 21300000, guid: ca082ea8385f858479e32b89f9383480, type: 3}
   m_Type: 0
   m_PreserveAspect: 1
   m_FillCenter: 1
@@ -2820,7 +2820,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &7849463904593259512
 RectTransform:
   m_ObjectHideFlags: 0
