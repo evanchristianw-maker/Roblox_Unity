@@ -1,7 +1,10 @@
 using UnityEngine;
 
+// Script pusat untuk mengatur semua efek suara di dalam game.
 public class AudioManager : MonoBehaviour
 {
+    // Instance statis (Singleton) agar script lain bisa memanggilnya
+    // lewat AudioManager.Instance.
     public static AudioManager Instance;
 
     [Header("Audio Source")]
@@ -40,6 +43,7 @@ public class AudioManager : MonoBehaviour
     [Tooltip("Suara ketika Player berhasil menang.")]
     public AudioClip victorySFX;
 
+    // Dipanggil sekali saat objek dimuat, sebelum Start.
     private void Awake()
     {
         // Menetapkan AudioManager sebagai pengelola audio utama.
@@ -58,9 +62,12 @@ public class AudioManager : MonoBehaviour
     // Memainkan efek suara berdasarkan AudioClip.
     public void PlaySFX(AudioClip clip)
     {
+        // Batalkan jika AudioClip atau AudioSource belum diatur.
         if (clip == null || sfxSource == null)
             return;
 
+        // PlayOneShot memungkinkan beberapa suara diputar bertumpuk
+        // tanpa memotong suara yang sedang berjalan.
         sfxSource.PlayOneShot(clip);
     }
 

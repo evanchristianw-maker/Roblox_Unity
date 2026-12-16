@@ -1,6 +1,7 @@
-
 using UnityEngine;
 
+// Script untuk mengatur gerak ikan: berenang acak di dalam arena
+// dan menjauh ketika Player mendekat.
 public class FishWander : MonoBehaviour
 {
     [Header("Movement Settings")]
@@ -18,17 +19,18 @@ public class FishWander : MonoBehaviour
     public float fleeDistance = 3f;
 
     [Header("Movement Area")]
-    public float minX = -8f;
-    public float maxX = 8f;
-    public float minY = -4f;
-    public float maxY = 4f;
+    public float minX = -8f; // Batas kiri arena.
+    public float maxX = 8f;  // Batas kanan arena.
+    public float minY = -4f; // Batas bawah arena.
+    public float maxY = 4f;  // Batas atas arena.
 
-    private Vector2 targetPosition;
-    private float timer;
+    private Vector2 targetPosition; // Posisi tujuan ikan saat ini.
+    private float timer;            // Penghitung waktu untuk ganti arah.
 
-    private Transform player;
-    private SpriteRenderer spriteRenderer;
+    private Transform player;              // Referensi posisi Player.
+    private SpriteRenderer spriteRenderer; // Untuk membalik arah hadap sprite.
 
+    // Dipanggil sekali sebelum Update pertama.
     private void Start()
     {
         // Mengambil komponen SpriteRenderer.
@@ -47,6 +49,7 @@ public class FishWander : MonoBehaviour
         SetNewTarget();
     }
 
+    // Dipanggil setiap frame.
     private void Update()
     {
         // Ikan tidak bergerak sebelum tombol PLAY ditekan.
@@ -56,6 +59,7 @@ public class FishWander : MonoBehaviour
             return;
         }
 
+        // Posisi ikan saat ini.
         Vector2 currentPosition = transform.position;
 
         // Memeriksa jarak antara ikan dan Player.
@@ -64,9 +68,11 @@ public class FishWander : MonoBehaviour
             <= fleeDistance)
         {
             // Menghitung arah untuk menjauhi Player.
+            // normalized membuat panjang arah menjadi 1.
             Vector2 direction =
                 (currentPosition - (Vector2)player.position).normalized;
 
+            // Target kabur berada 5 unit ke arah menjauhi Player.
             targetPosition = currentPosition + direction * 5f;
 
             // Membatasi pergerakan ikan di arena.
@@ -106,9 +112,11 @@ public class FishWander : MonoBehaviour
         // Mengatur arah hadap sprite ikan.
         if (spriteRenderer != null)
         {
+            // Nilai negatif berarti tujuan di kiri, positif berarti di kanan.
             float directionX =
                 targetPosition.x - currentPosition.x;
 
+            // flipX = true membalik sprite secara horizontal.
             if (directionX < 0)
             {
                 spriteRenderer.flipX = true;
@@ -128,6 +136,7 @@ public class FishWander : MonoBehaviour
             Random.Range(minY, maxY)
         );
 
+        // Mengulang hitungan waktu dari nol.
         timer = 0f;
     }
 }

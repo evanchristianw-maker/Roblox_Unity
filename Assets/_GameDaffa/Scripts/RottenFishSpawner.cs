@@ -1,6 +1,8 @@
 using UnityEngine;
 using System.Collections;
 
+// Script untuk memunculkan ikan busuk secara berkala
+// dari sisi kiri atau kanan layar.
 public class RottenFishSpawner : MonoBehaviour
 {
     [Header("Spawn Settings")]
@@ -26,8 +28,9 @@ public class RottenFishSpawner : MonoBehaviour
     [Tooltip("Batas atas posisi kemunculan.")]
     public float maxY = 4f;
 
-    private int activeFishCount;
+    private int activeFishCount; // Jumlah ikan busuk yang sedang aktif.
 
+    // Dipanggil sekali sebelum Update pertama.
     private void Start()
     {
         StartCoroutine(SpawnRoutine());
@@ -36,10 +39,13 @@ public class RottenFishSpawner : MonoBehaviour
     // Menjalankan proses spawn ikan secara berulang.
     private IEnumerator SpawnRoutine()
     {
+        // Perulangan berjalan terus selama objek spawner aktif.
         while (true)
         {
+            // Tunggu sesuai jeda (ikut berhenti saat Time.timeScale = 0).
             yield return new WaitForSeconds(spawnInterval);
 
+            // Spawn hanya jika belum mencapai batas maksimal.
             if (activeFishCount < maxActiveFish)
             {
                 SpawnRottenFish();
@@ -57,6 +63,7 @@ public class RottenFishSpawner : MonoBehaviour
         }
 
         // Menentukan apakah ikan muncul dari kiri atau kanan.
+        // Random.value bernilai 0 sampai 1, jadi peluangnya sekitar 50:50.
         bool spawnFromLeft = Random.value > 0.5f;
 
         // Menentukan posisi kemunculan berdasarkan sisi.
@@ -64,6 +71,7 @@ public class RottenFishSpawner : MonoBehaviour
             ? spawnLeftX
             : spawnRightX;
 
+        // Ketinggian dipilih secara acak.
         float spawnY = Random.Range(minY, maxY);
 
         Vector3 spawnPosition = new Vector3(
@@ -103,11 +111,13 @@ public class RottenFishSpawner : MonoBehaviour
     // Mengurangi jumlah ikan aktif setelah ikan dihancurkan.
     private IEnumerator TrackFish(GameObject fish)
     {
+        // Menunggu setiap frame selama ikan masih ada.
         while (fish != null)
         {
             yield return null;
         }
 
+        // Mathf.Max memastikan jumlahnya tidak menjadi negatif.
         activeFishCount = Mathf.Max(0, activeFishCount - 1);
     }
 }
