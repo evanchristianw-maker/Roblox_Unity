@@ -1,3 +1,21 @@
+// =====================================================================================
+//  PoolGame2DUI.cs  -  TAMPILAN ANTARMUKA (menu, HUD, pause, game over) dengan IMGUI
+// -------------------------------------------------------------------------------------
+//  Ini bagian kedua dari class PoolGame2D (partial class), khusus menggambar UI.
+//  IMGUI = sistem UI bawaan Unity yang digambar lewat kode di fungsi OnGUI().
+//  Koordinat UI dibuat "virtual" 720 piksel tinggi lalu diskalakan, sehingga tampil
+//  sama di resolusi layar apa pun.
+//
+//  PETA ISI FILE:
+//    InitStyles / alat gambar (RFill, Fill, Text, Btn)  -> gaya teks & tombol
+//    OnGUI                                              -> pintu masuk, memilih layar sesuai status game
+//    DrawMenu / DrawHelp                                -> menu utama & cara bermain
+//    DrawHUD / DrawPlayerPanel                          -> panel pemain, status giliran, pesan
+//    DrawPower                                          -> slider kekuatan di kiri
+//    DrawSpin                                           -> pad spin (kanan bawah)
+//    DrawPause / DrawGameOver                           -> layar jeda & menang/kalah
+//  Gambar ikon bola & lingkaran pad spin adalah ASET (Assets/Art/Icons, Assets/Art/UI).
+// =====================================================================================
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -6,8 +24,6 @@ namespace Billiard2D
     public partial class PoolGame2D
     {
         GUIStyle sTitle, sBig, sMid, sSmall, sBtn, sCenter, sWrap;
-        Texture2D circleTex;
-        readonly Dictionary<int, Texture2D> icons = new Dictionary<int, Texture2D>();
         readonly List<Rect> uiRects = new List<Rect>();
         float uiScale = 1f;
         bool draggingPower, draggingSpin, showHelp;
@@ -18,6 +34,7 @@ namespace Billiard2D
         static readonly Color Gold = new Color(0.98f, 0.74f, 0.16f);
         static readonly Color PanelCol = new Color(0.04f, 0.05f, 0.08f, 0.78f);
 
+        // Membuat gaya teks (ukuran huruf) sekali saja.
         void InitStyles()
         {
             sTitle = new GUIStyle(GUI.skin.label) { fontSize = 68, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
@@ -27,16 +44,15 @@ namespace Billiard2D
             sBtn = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             sCenter = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             sWrap = new GUIStyle(GUI.skin.label) { fontSize = 18, alignment = TextAnchor.UpperLeft, wordWrap = true };
-            circleTex = Art.CircleTex(128);
         }
 
+        // Ikon bola diambil dari aset Assets/Art/Icons (ditautkan di Inspector PoolGame2D).
         Texture2D GetIcon(int n)
         {
-            Texture2D t;
-            if (!icons.TryGetValue(n, out t)) { t = Art.BallIcon(n, 64); icons[n] = t; }
-            return t;
+            return (ballIcons != null && n >= 0 && n < ballIcons.Length) ? ballIcons[n] : null;
         }
 
+        // Apakah mouse sedang di atas elemen UI? (supaya klik UI tidak ikut menembak/menaruh bola)
         bool OverUI(Vector3 mouse)
         {
             Vector2 g = new Vector2(mouse.x / uiScale, (Screen.height - mouse.y) / uiScale);
@@ -44,11 +60,13 @@ namespace Billiard2D
             return false;
         }
 
+        // Kotak berwarna dengan sudut membulat.
         void RFill(Rect r, Color c, float rad)
         {
             GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, c, Vector4.zero, new Vector4(rad, rad, rad, rad));
         }
 
+        // Kotak berwarna biasa.
         void Fill(Rect r, Color c)
         {
             GUI.color = c;
@@ -56,6 +74,7 @@ namespace Billiard2D
             GUI.color = Color.white;
         }
 
+        // Teks dengan bayangan hitam tipis (supaya mudah dibaca di atas gambar apa pun).
         void Text(Rect r, string t, GUIStyle st, Color c)
         {
             Color old = st.normal.textColor;
@@ -66,6 +85,7 @@ namespace Billiard2D
             st.normal.textColor = old;
         }
 
+        // Tombol: mengembalikan true saat diklik. 'selected' = tombol disorot (mis. level terpilih).
         bool Btn(Rect r, string label, bool selected = false)
         {
             if (Event.current.type == EventType.Layout) uiRects.Add(r);
@@ -78,9 +98,10 @@ namespace Billiard2D
             return GUI.Button(r, GUIContent.none, GUIStyle.none);
         }
 
+        // PINTU MASUK UI: dipanggil Unity berkali-kali per frame. Memilih layar sesuai status game.
         void OnGUI()
         {
-            if (!Application.isPlaying || !built) return;
+            if (!Application.isPlaying) return;
             if (sTitle == null) InitStyles();
             uiScale = Screen.height / 720f;
             float vw = Screen.width / uiScale;
@@ -101,6 +122,7 @@ namespace Billiard2D
         }
 
         // ------------------------------------------------------------ menu
+        // Teks penjelasan di bawah tombol level.
         string DifficultyDesc(Difficulty d)
         {
             switch (d)
@@ -112,6 +134,7 @@ namespace Billiard2D
             }
         }
 
+        // MENU UTAMA: judul, pilihan level, tombol Mulai / Cara Bermain / Keluar.
         void DrawMenu(float vw)
         {
             float cx = vw * 0.5f;
@@ -149,6 +172,7 @@ namespace Billiard2D
             }
         }
 
+        // Layar 'Cara Bermain' (kontrol + aturan).
         void DrawHelp(float vw)
         {
             float cx = vw * 0.5f;
@@ -172,6 +196,7 @@ namespace Billiard2D
         }
 
         // ------------------------------------------------------------ HUD
+        // Teks status giliran di tengah atas.
         string StatusText()
         {
             switch (state)
@@ -187,6 +212,7 @@ namespace Billiard2D
             return "";
         }
 
+        // Kartu pemain: nama, grup (solid/stripe), dan ikon bola yang tersisa/sudah masuk.
         void DrawPlayerPanel(Rect r, int who, string name)
         {
             bool active = current == who && state != GState.GameOver;
@@ -212,6 +238,7 @@ namespace Billiard2D
             }
         }
 
+        // HUD saat bermain: dua kartu pemain, status giliran, pesan, power, spin, tombol jeda.
         void DrawHUD(float vw)
         {
             DrawPlayerPanel(new Rect(16, 12, 336, 80), 0, "KAMU");
@@ -249,6 +276,7 @@ namespace Billiard2D
             }
         }
 
+        // SLIDER KEKUATAN (kiri). Bisa ditarik dengan mouse; lepas = tembak. Juga menampilkan kekuatan saat mouse menarik tongkat.
         void DrawPower(bool interactive)
         {
             powerShown = Mathf.Lerp(powerShown, power, 1f - Mathf.Exp(-20f * Time.unscaledDeltaTime));
@@ -284,6 +312,7 @@ namespace Billiard2D
             }
         }
 
+        // PAD SPIN (kanan bawah): geser titik merah. Atas = topspin/follow, bawah = backspin/draw, kiri-kanan = putaran samping.
         void DrawSpin(float vw)
         {
             Vector2 ctr = new Vector2(vw - 76f, 596f);
@@ -322,6 +351,7 @@ namespace Billiard2D
             }
         }
 
+        // Layar jeda (Esc).
         void DrawPause(float vw)
         {
             float cx = vw * 0.5f;
@@ -332,6 +362,7 @@ namespace Billiard2D
             if (Btn(new Rect(cx - 180, 402, 360, 54), "Menu Utama")) GoToMenu();
         }
 
+        // Layar menang / kalah beserta alasannya.
         void DrawGameOver(float vw)
         {
             float cx = vw * 0.5f;
