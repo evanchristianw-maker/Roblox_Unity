@@ -136,10 +136,18 @@ namespace Billiard2D
             phys.Pocketed = OnPocket;
 
             GoToMenu();
-        }
+        
+            ExitRequested -= ReturnToMainMenu;
+            ExitRequested += ReturnToMainMenu;}
 
+        void ReturnToMainMenu()
+        {
+            Time.timeScale = 1f;
+            UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+        }
         void OnDestroy()
         {
+            ExitRequested -= ReturnToMainMenu;
             Time.timeScale = 1f;
             if (Instance == this) Instance = null;
         }

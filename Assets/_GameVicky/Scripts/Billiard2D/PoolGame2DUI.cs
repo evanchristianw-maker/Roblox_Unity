@@ -164,11 +164,7 @@ namespace Billiard2D
             }
             if (Btn(new Rect(cx - 200, y, 400, 48), "Keluar"))
             {
-#if UNITY_EDITOR
-                UnityEditor.EditorApplication.isPlaying = false;
-#else
-                Application.Quit();
-#endif
+                RequestExit();
             }
         }
 
