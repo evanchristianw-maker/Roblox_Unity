@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 public class GameManager : MonoBehaviour
@@ -16,6 +17,10 @@ public class GameManager : MonoBehaviour
 
     [Header("Referensi")]
     [SerializeField] private PlayerController player;
+
+    [Header("Navigasi")]
+    [Tooltip("Nama scene tampilan 4 game (harus sama persis dengan nama file scene)")]
+    [SerializeField] private string mainMenuSceneName = "MainMenu";
 
     private const string HighScoreKey = "AstroDodge_HighScore";
 
@@ -139,14 +144,25 @@ public class GameManager : MonoBehaviour
         Time.timeScale = 0f;
     }
 
-    // Dipanggil tombol KELUAR
+    // Dipanggil tombol KELUAR: kembali ke tampilan 4 game (aplikasi tidak ditutup)
     public void QuitGame()
     {
-#if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
-#else
-        Application.Quit();
-#endif
+        ExitToHub();
+    }
+
+    public void ExitToHub()
+    {
+        // Penting: kembalikan waktu ke normal sebelum pindah scene
+        Time.timeScale = 1f;
+
+        if (!Application.CanStreamedLevelBeLoaded(mainMenuSceneName))
+        {
+            Debug.LogError("Scene '" + mainMenuSceneName + "' belum ada di Build Settings, atau namanya salah. " +
+                           "Buka File > Build Settings dan pastikan scene itu ada dan tercentang.");
+            return;
+        }
+
+        SceneManager.LoadScene(mainMenuSceneName);
     }
 
     // Bersihkan meteor, reset pesawat dan skor
