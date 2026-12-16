@@ -1,9 +1,10 @@
-
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
 
+// Script untuk mengatur proses Player memakan ikan:
+// penambahan skor, efek gelembung, respawn ikan, reset, dan kemenangan.
 public class FishEating : MonoBehaviour
 {
     [Header("Score Settings")]
@@ -59,6 +60,7 @@ public class FishEating : MonoBehaviour
         new Dictionary<GameObject, Vector3>();
 
 
+    // Dipanggil sekali sebelum Update pertama.
     private void Start()
     {
         // Mengatur skor awal.
@@ -121,6 +123,7 @@ public class FishEating : MonoBehaviour
         // Menambahkan poin sesuai jenis ikan.
         score += points;
 
+        // Menampilkan skor terbaru di Console Unity.
         Debug.Log("SCORE BERTAMBAH: " + score);
 
         // Memperbarui tampilan skor.
@@ -137,6 +140,7 @@ public class FishEating : MonoBehaviour
         // Menampilkan efek gelembung pada posisi ikan.
         if (eatEffectPrefab != null)
         {
+            // Quaternion.identity berarti efek dibuat tanpa rotasi.
             GameObject effect = Instantiate(
                 eatEffectPrefab,
                 fish.transform.position,
@@ -181,6 +185,7 @@ public class FishEating : MonoBehaviour
         Vector3 originalPosition)
     {
         // Menunggu sesuai durasi respawn.
+        // WaitForSeconds mengikuti Time.timeScale, jadi ikut berhenti saat jeda.
         yield return new WaitForSeconds(respawnDelay);
 
 
@@ -294,6 +299,7 @@ public class FishEating : MonoBehaviour
 
 
         // Menghentikan musik gameplay.
+        // Mencari objek GameplayManager yang ada di scene.
         GameplayManager gameplayManager =
             FindObjectOfType<GameplayManager>();
 

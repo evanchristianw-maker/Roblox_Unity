@@ -1,12 +1,14 @@
-
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
+// Script pusat untuk mengatur alur permainan:
+// halaman petunjuk, gameplay, musik, tombol EXIT, dan RESTART.
 public class GameplayManager : MonoBehaviour
 {
     // Menentukan apakah permainan langsung dimulai setelah Scene di-reload.
     // Digunakan oleh tombol Restart agar permainan langsung masuk gameplay.
+    // Karena static, nilainya tetap tersimpan saat Scene dimuat ulang.
     public static bool StartDirectlyAfterReload = false;
 
     // Menyimpan status apakah gameplay sedang berjalan.
@@ -78,6 +80,7 @@ public class GameplayManager : MonoBehaviour
     private bool isProcessingTransition = false;
 
 
+    // Dipanggil sekali sebelum Update pertama.
     private void Start()
     {
         // Memastikan gameplay berhenti saat Scene pertama kali disiapkan.
@@ -103,6 +106,7 @@ public class GameplayManager : MonoBehaviour
             StartDirectlyAfterReload = false;
 
             // Langsung memulai gameplay dari kondisi awal.
+            // Nilai false berarti suara tombol PLAY tidak diputar.
             StartGameplay(false);
         }
         else
@@ -118,6 +122,7 @@ public class GameplayManager : MonoBehaviour
     {
         IsGameplayStarted = status;
 
+        // Menampilkan status terbaru di Console Unity.
         Debug.Log(
             status
                 ? "STATUS GAMEPLAY: BERJALAN"
@@ -192,6 +197,7 @@ public class GameplayManager : MonoBehaviour
     // Memutar musik halaman petunjuk.
     private void PlayPetunjukMusic()
     {
+        // Hanya diputar jika belum berjalan, agar tidak mengulang dari awal.
         if (petunjukBGM != null && !petunjukBGM.isPlaying)
         {
             petunjukBGM.Play();
@@ -234,6 +240,7 @@ public class GameplayManager : MonoBehaviour
     // Dipanggil ketika tombol PLAY ditekan.
     public void PlayGame()
     {
+        // Abaikan jika game sudah berjalan atau sedang berpindah Scene.
         if (IsGameplayStarted || isProcessingTransition)
             return;
 
@@ -302,6 +309,7 @@ public class GameplayManager : MonoBehaviour
         Time.timeScale = 0f;
 
         // Memberi waktu agar suara EXIT terdengar.
+        // Memakai waktu nyata karena Time.timeScale = 0.
         yield return new WaitForSecondsRealtime(exitSoundDuration);
 
         Debug.Log("KEMBALI KE HALAMAN PETUNJUK.");
@@ -355,6 +363,7 @@ public class GameplayManager : MonoBehaviour
         Time.timeScale = 1f;
 
         // Memuat Scene MainMenu.
+        // Scene tersebut harus terdaftar di Build Settings.
         SceneManager.LoadScene(mainMenuSceneName);
     }
 

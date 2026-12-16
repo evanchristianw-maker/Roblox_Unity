@@ -1,7 +1,8 @@
-
 using System.Collections;
 using UnityEngine;
 
+// Script untuk mengatur gerak Player, efek Speed Boost,
+// efek perlambatan (racun), dan batas arena.
 public class PlayerMovement : MonoBehaviour
 {
     [Header("Movement Settings")]
@@ -74,6 +75,7 @@ public class PlayerMovement : MonoBehaviour
     private GameObject activeStinkEffect;
 
 
+    // Dipanggil sekali sebelum Update pertama.
     private void Start()
     {
         // Mengambil komponen SpriteRenderer.
@@ -87,6 +89,7 @@ public class PlayerMovement : MonoBehaviour
     }
 
 
+    // Dipanggil setiap frame.
     private void Update()
     {
         // Menghentikan pergerakan jika gameplay belum dimulai.
@@ -97,10 +100,12 @@ public class PlayerMovement : MonoBehaviour
         }
 
         // Mengambil input pergerakan keyboard.
+        // Nilainya -1, 0, atau 1 (tombol panah atau WASD secara default).
         float horizontal = Input.GetAxisRaw("Horizontal");
         float vertical = Input.GetAxisRaw("Vertical");
 
         // Menentukan arah pergerakan.
+        // normalized agar gerak diagonal tidak lebih cepat.
         Vector2 movement = new Vector2(
             horizontal,
             vertical
@@ -115,25 +120,30 @@ public class PlayerMovement : MonoBehaviour
 
 
         // Mengatur arah sprite berdasarkan input.
+        // Input horizontal diprioritaskan daripada vertikal.
         if (spriteRenderer != null)
         {
             if (horizontal < 0)
             {
+                // Menghadap kiri.
                 spriteRenderer.flipX = true;
                 transform.rotation = Quaternion.identity;
             }
             else if (horizontal > 0)
             {
+                // Menghadap kanan.
                 spriteRenderer.flipX = false;
                 transform.rotation = Quaternion.identity;
             }
             else if (vertical > 0)
             {
+                // Menghadap atas.
                 spriteRenderer.flipX = false;
                 transform.rotation = Quaternion.Euler(0f, 0f, 90f);
             }
             else if (vertical < 0)
             {
+                // Menghadap bawah.
                 spriteRenderer.flipX = false;
                 transform.rotation = Quaternion.Euler(0f, 0f, -90f);
             }
@@ -180,6 +190,7 @@ public class PlayerMovement : MonoBehaviour
     // Mengatur durasi Speed Boost.
     private IEnumerator SpeedBoostTimer()
     {
+        // Menunggu selama durasi Speed Boost.
         yield return new WaitForSeconds(speedBoostDuration);
 
         // Menonaktifkan Speed Boost setelah durasi selesai.
@@ -270,9 +281,11 @@ public class PlayerMovement : MonoBehaviour
         {
             if (spriteRenderer != null)
             {
+                // Samakan Sorting Layer dengan Player.
                 effectRenderer.sortingLayerID =
                     spriteRenderer.sortingLayerID;
 
+                // Urutan lebih tinggi berarti digambar di depan.
                 effectRenderer.sortingOrder =
                     spriteRenderer.sortingOrder + 1;
             }
@@ -311,6 +324,7 @@ public class PlayerMovement : MonoBehaviour
     // Mengatur durasi perlambatan Player.
     private IEnumerator SlowEffectTimer()
     {
+        // Menunggu selama durasi perlambatan.
         yield return new WaitForSeconds(slowDuration);
 
         // Menonaktifkan status Slow.
@@ -366,6 +380,7 @@ public class PlayerMovement : MonoBehaviour
     // Menghitung kecepatan berdasarkan efek yang aktif.
     private void UpdateMoveSpeed()
     {
+        // Pengali awal 1 berarti kecepatan normal.
         float multiplier = 1f;
 
         // Menerapkan Speed Boost jika aktif.

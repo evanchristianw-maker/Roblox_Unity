@@ -1,7 +1,8 @@
-
 using System.Collections;
 using UnityEngine;
 
+// Script AI ikan Predator: mengejar Player, menangkapnya,
+// mengurangi nyawa, lalu memunculkan Player kembali.
 public class PredatorFishAI : MonoBehaviour
 {
     [Header("Target Player")]
@@ -42,8 +43,10 @@ public class PredatorFishAI : MonoBehaviour
     // Menyimpan posisi awal Player.
     private Vector3 playerStartPosition;
 
+    // Dipanggil sekali sebelum Update pertama.
     private void Start()
     {
+        // Mengambil SpriteRenderer milik Predator.
         spriteRenderer = GetComponent<SpriteRenderer>();
 
         // Mencari Player jika belum dihubungkan melalui Inspector.
@@ -73,9 +76,11 @@ public class PredatorFishAI : MonoBehaviour
         }
 
         // Mencari LifeManager.
+        // Nilai true berarti objek yang tidak aktif juga ikut dicari.
         lifeManager = FindObjectOfType<LifeManager>(true);
     }
 
+    // Dipanggil setiap frame.
     private void Update()
     {
         // Predator tidak bergerak sebelum gameplay dimulai.
@@ -85,6 +90,7 @@ public class PredatorFishAI : MonoBehaviour
             return;
         }
 
+        // Tidak mengejar jika Player tidak ada atau sedang tertangkap.
         if (player == null || playerCaught)
         {
             return;
@@ -99,6 +105,7 @@ public class PredatorFishAI : MonoBehaviour
         // Mengejar Player jika berada dalam jarak deteksi.
         if (distance <= detectionDistance)
         {
+            // Arah menuju Player (panjangnya dibuat 1).
             Vector2 direction =
                 (player.position - transform.position).normalized;
 
@@ -113,11 +120,14 @@ public class PredatorFishAI : MonoBehaviour
         }
     }
 
+    // Dipanggil saat ada Collider2D masuk ke area trigger Predator.
     private void OnTriggerEnter2D(Collider2D other)
     {
         TryCatchPlayer(other);
     }
 
+    // Dipanggil selama Collider2D masih berada di area trigger.
+    // Berguna jika perlindungan Player habis saat masih bersentuhan.
     private void OnTriggerStay2D(Collider2D other)
     {
         TryCatchPlayer(other);
@@ -151,6 +161,7 @@ public class PredatorFishAI : MonoBehaviour
         PlayerShield shield =
             playerObject.GetComponent<PlayerShield>();
 
+        // Jika tidak ada, cari pada objek yang disentuh atau induknya.
         if (shield == null)
         {
             shield = other.GetComponentInParent<PlayerShield>();
@@ -175,6 +186,7 @@ public class PredatorFishAI : MonoBehaviour
             return;
         }
 
+        // Kunci agar Player tidak tertangkap berkali-kali.
         playerCaught = true;
 
         Debug.Log("PLAYER DIMAKAN PREDATOR!");
@@ -219,6 +231,7 @@ public class PredatorFishAI : MonoBehaviour
                 Quaternion.identity
             );
 
+            // Hapus efek setelah durasi selesai.
             Destroy(effect, effectDuration);
         }
 
@@ -246,6 +259,7 @@ public class PredatorFishAI : MonoBehaviour
         }
 
         // Jika nyawa habis, Player tidak di-respawn.
+        // Time.timeScale = 0 menandakan LifeManager sudah menjalankan Game Over.
         if (Time.timeScale == 0f)
         {
             playerObject.SetActive(false);
@@ -278,6 +292,7 @@ public class PredatorFishAI : MonoBehaviour
         playerObject.SetActive(false);
 
         // Menjalankan proses respawn.
+        // Coroutine dijalankan oleh Predator karena Player sedang tidak aktif.
         StartCoroutine(RespawnPlayer(playerObject));
     }
 

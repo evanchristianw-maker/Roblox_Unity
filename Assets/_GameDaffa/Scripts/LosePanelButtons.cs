@@ -2,13 +2,15 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
+// Script untuk mengatur tombol RESTART dan EXIT pada panel kekalahan.
 public class LosePanelButtons : MonoBehaviour
 {
-    private bool isProcessing = false;
+    private bool isProcessing = false; // Mencegah tombol diproses berkali-kali.
 
     // Menjalankan ulang permainan ketika tombol Restart ditekan.
     public void RestartGame()
     {
+        // Abaikan jika proses Restart atau Exit sedang berjalan.
         if (isProcessing)
             return;
 
@@ -30,6 +32,7 @@ public class LosePanelButtons : MonoBehaviour
             // Menunggu sesuai durasi SFX Restart.
             if (AudioManager.Instance.buttonRestartSFX != null)
             {
+                // Memakai waktu nyata karena Time.timeScale = 0 saat kalah.
                 yield return new WaitForSecondsRealtime(
                     AudioManager.Instance.buttonRestartSFX.length
                 );
@@ -82,6 +85,7 @@ public class LosePanelButtons : MonoBehaviour
         Time.timeScale = 1f;
 
         // Menutup aplikasi.
+        // Hanya berfungsi pada hasil build, tidak berpengaruh di Editor.
         Application.Quit();
 
 #if UNITY_EDITOR
